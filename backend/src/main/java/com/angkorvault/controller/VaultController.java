@@ -1,5 +1,7 @@
 package com.angkorvault.controller;
 
+import com.angkorvault.dto.VaultDtos.BatchImportRequest;
+import com.angkorvault.dto.VaultDtos.BatchImportResponse;
 import com.angkorvault.dto.VaultDtos.SaveVaultItemRequest;
 import com.angkorvault.dto.VaultDtos.VaultItemResponse;
 import com.angkorvault.service.VaultService;
@@ -49,6 +51,18 @@ public class VaultController {
         VaultItemResponse created = vaultService.createItem(
                 jwt.getSubject(), request, vault2faToken, httpRequest);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @PostMapping("/batch")
+    public ResponseEntity<BatchImportResponse> batchImport(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody BatchImportRequest request,
+            @RequestHeader(value = "X-Vault-2FA-Token", required = false) String vault2faToken,
+            HttpServletRequest httpRequest
+    ) {
+        BatchImportResponse imported = vaultService.batchImport(
+                jwt.getSubject(), request, vault2faToken, httpRequest);
+        return ResponseEntity.status(HttpStatus.CREATED).body(imported);
     }
 
     @PutMapping("/{id}")
