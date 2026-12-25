@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: 210 20% 98%;
+  --foreground: 222 47% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --muted: 210 20% 95%;
+  --muted-foreground: 215 16% 42%;
+  --border: 214 20% 89%;
+  --input: 214 20% 86%;
+  --primary: 162 72% 30%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 210 20% 94%;
+  --secondary-foreground: 222 47% 14%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --ring: 162 72% 34%;
+  --radius: 0.625rem;
+}
+
+.dark {
+  --background: 224 28% 7%;
+  --foreground: 210 20% 96%;
+  --card: 224 24% 10%;
+  --card-foreground: 210 20% 96%;
+  --muted: 223 20% 15%;
+  --muted-foreground: 215 16% 65%;
+  --border: 223 18% 19%;
+  --input: 223 18% 22%;
+  --primary: 160 66% 42%;
+  --primary-foreground: 224 28% 7%;
+  --secondary: 223 20% 16%;
+  --secondary-foreground: 210 20% 96%;
+  --destructive: 0 65% 56%;
+  --destructive-foreground: 0 0% 100%;
+  --ring: 160 66% 44%;
+}
+
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-ring: hsl(var(--ring));
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+body {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-feature-settings: "rlig" 1, "calt" 1;
+}
+
+/* Khmer typography safety */
+html[lang="km"] body {
+  line-height: 1.75;
+}
+html[lang="km"] .tracking-tight,
+html[lang="km"] .tracking-wide,
+html[lang="km"] .tracking-wider {
+  letter-spacing: 0 !important;
+}
+html[lang="km"] .leading-none:not(.font-mono) {
+  line-height: 1.5;
+}
+html[lang="km"] .leading-tight:not(.font-mono) {
+  line-height: 1.6;
+}
