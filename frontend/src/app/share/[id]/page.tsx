@@ -15,6 +15,7 @@ import {
   Trash2,
   Clock,
   Check,
+  Download,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import {
@@ -29,6 +30,7 @@ import {
   copySecretWithAutoClear,
   sanitizeExternalUrl,
 } from '@/lib/security';
+import { downloadAttachment, formatBytes } from '@/lib/recordTypes';
 import type { VaultItemSecret } from '@/lib/types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button, buttonClasses } from '@/components/ui/button';
@@ -469,6 +471,39 @@ export default function PublicShareViewerPage() {
                       On-screen display is disabled by the sender to prevent shoulder-surfing and
                       screenshots. Copied clipboard clears automatically after 30 seconds.
                     </p>
+                  )}
+                </div>
+              )}
+
+              {secret.attachment && (
+                <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 text-xs">
+                      <div className="truncate font-medium text-foreground">
+                        {secret.attachment.name}
+                      </div>
+                      <div className="text-muted-foreground">
+                        {formatBytes(secret.attachment.size)}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        downloadAttachment(secret.attachment!);
+                        notify(`Downloaded "${secret.attachment!.name}"`, 'success');
+                      }}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Download</span>
+                    </Button>
+                  </div>
+                  {allowReveal && secret.attachment.mimeType?.startsWith('image/') && (
+                    <img
+                      src={`data:${secret.attachment.mimeType};base64,${secret.attachment.dataBase64}`}
+                      alt={secret.attachment.name}
+                      className="max-h-56 rounded-md border border-border object-contain"
+                    />
                   )}
                 </div>
               )}
