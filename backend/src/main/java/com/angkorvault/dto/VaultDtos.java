@@ -1,10 +1,13 @@
 package com.angkorvault.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
+import java.util.List;
 
 public final class VaultDtos {
 
@@ -24,7 +27,17 @@ public final class VaultDtos {
             @Pattern(regexp = "^(login|card|note)$", message = "category must be login, card, or note")
             String category,
 
-            Boolean isRestricted
+            Boolean isRestricted,
+
+            @Size(max = 36, message = "folderId length is invalid")
+            String folderId
+    ) {
+    }
+
+    public record BatchImportRequest(
+            @NotEmpty(message = "items must not be empty")
+            @Size(max = 500, message = "Cannot import more than 500 items per batch")
+            List<@Valid SaveVaultItemRequest> items
     ) {
     }
 
@@ -33,11 +46,18 @@ public final class VaultDtos {
             String encryptedData,
             String iv,
             String category,
+            String folderId,
             boolean isRestricted,
             boolean itemTotpEnabled,
             String itemTotpLabel,
             Instant createdAt,
             Instant updatedAt
+    ) {
+    }
+
+    public record BatchImportResponse(
+            int importedCount,
+            List<VaultItemResponse> items
     ) {
     }
 }
