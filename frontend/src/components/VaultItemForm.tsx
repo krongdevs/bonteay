@@ -406,7 +406,7 @@ export function VaultItemForm({
               </button>
 
               {typeMenuOpen && (
-                <div className="absolute left-0 z-40 mt-1 w-full rounded-lg border border-border bg-card p-2 shadow-xl">
+                <div className="cyber-panel-elevated absolute left-0 z-40 mt-1.5 w-full rounded-lg p-2">
                   <Input
                     value={typeSearch}
                     onChange={(e) => setTypeSearch(e.target.value)}

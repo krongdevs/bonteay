@@ -216,7 +216,7 @@ export default function PublicShareViewerPage() {
   const allowReveal = Boolean(envelope?.policy.allowReveal);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background p-6">
+    <div className="flex min-h-screen flex-col items-center justify-center p-6">
       <div className="mb-6 flex items-center gap-2.5">
         <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/15 text-primary">
           <ShieldCheck className="h-5 w-5" />

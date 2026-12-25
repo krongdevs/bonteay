@@ -62,7 +62,7 @@ export function CreateNewMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-40 mt-2 w-56 rounded-lg border border-border bg-card p-1.5 shadow-xl"
+          className="cyber-panel-elevated absolute right-0 z-40 mt-2 w-60 rounded-lg p-1.5"
         >
           <div className="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
             Create New

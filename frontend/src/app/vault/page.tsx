@@ -927,7 +927,7 @@ export default function VaultDashboardPage() {
                 aria-label="Filter by record type"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value as VaultCategory | 'all')}
-                className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-8 rounded-md border border-border bg-background px-2.5 font-mono text-xs text-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
               >
                 <option value="all">All 20 Record Types...</option>
                 {RECORD_TYPES.map((rt) => (
@@ -985,10 +985,10 @@ export default function VaultDashboardPage() {
 
                   return (
                     <TableRow key={item.id}>
-                      <TableCell>
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium text-foreground">
+                      <TableCell className="max-w-[260px]">
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate font-medium text-foreground">
                               {item.secret.title}
                             </span>
                             {item.isRestricted && (
@@ -1013,14 +1013,22 @@ export default function VaultDashboardPage() {
                           {(() => {
                             const safeUrl = sanitizeExternalUrl(item.secret.url);
                             if (!safeUrl) return null;
+                            let displayUrl = safeUrl;
+                            try {
+                              const parsed = new URL(safeUrl);
+                              displayUrl = parsed.hostname + (parsed.pathname !== '/' ? parsed.pathname : '');
+                            } catch {
+                              // keep safeUrl
+                            }
                             return (
                               <a
                                 href={safeUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
+                                title={safeUrl}
+                                className="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-primary"
                               >
-                                <span className="truncate">{safeUrl}</span>
+                                <span className="truncate">{displayUrl}</span>
                                 <ExternalLink className="h-3 w-3 shrink-0" />
                               </a>
                             );

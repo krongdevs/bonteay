@@ -118,8 +118,8 @@ export default function UnlockPage() {
   const isInit = profileState === 'uninitialized';
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6">
-      <Card className="w-full max-w-md shadow-lg">
+    <div className="flex min-h-screen items-center justify-center p-6">
+      <Card className="w-full max-w-md">
         <CardHeader className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/15 text-primary">

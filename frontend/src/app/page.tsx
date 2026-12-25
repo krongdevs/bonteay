@@ -52,21 +52,21 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col bg-background">
-      <header className="flex h-16 items-center justify-between border-b border-border bg-card/80 px-6 backdrop-blur-sm">
+    <div className="relative flex min-h-screen flex-col">
+      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-card px-6">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/15 text-primary">
-            <ShieldCheck className="h-5 w-5" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-md border border-emerald-500/40 bg-emerald-500/10 text-primary">
+            <ShieldCheck className="h-4 w-4" />
           </div>
-          <div>
-            <span className="text-base font-semibold tracking-tight">AngkorVault</span>
-            <span className="ml-2 hidden text-xs text-muted-foreground sm:inline">
-              Zero-Knowledge Password Manager
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold tracking-tight">AngkorVault</span>
+            <span className="hidden rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground sm:inline">
+              Zero-Knowledge Console
             </span>
           </div>
         </div>
         <Button
-          variant="ghost"
+          variant="outline"
           size="icon"
           onClick={toggleTheme}
           aria-label="Toggle color theme"
