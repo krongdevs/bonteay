@@ -6,7 +6,7 @@
  * - Zero third-party crypto dependencies.
  */
 
-import type { DecryptedVaultItem } from '@/lib/types';
+import type { DecryptedVaultItem, VaultItemSecret } from '@/lib/types';
 
 export const DEFAULT_KDF_ITERATIONS = 600_000;
 const VERIFIER_SENTINEL = 'ANGKORVAULT_KDF_VERIFIER_V1';
@@ -181,6 +181,123 @@ export async function importEphemeralShareKey(fragmentKey: string): Promise<Cryp
     throw new Error('Share link key is invalid or truncated.');
   }
   return subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+}
+
+// --- Enterprise Share Envelope v2 (Optional Out-of-Band Passcode + Copy-Only Policy) ---
+
+export interface SharePolicy {
+  /** When false, recipient can only copy the secret (never displayed in DOM). */
+  allowReveal: boolean;
+  /** Seconds before decrypted secret is automatically wiped from browser memory. */
+  autoWipeSeconds: number;
+}
+
+interface RawShareEnvelopeV2 {
+  v: 2;
+  policy: SharePolicy;
+  passcodeProtected: boolean;
+  secret?: VaultItemSecret;
+  // Present only when passcodeProtected === true (double-encrypted with PBKDF2-derived key)
+  kdfSalt?: string;
+  kdfIterations?: number;
+  innerCiphertext?: string;
+  innerIv?: string;
+}
+
+export interface DecodedShareEnvelope {
+  policy: SharePolicy;
+  passcodeProtected: boolean;
+  secret: VaultItemSecret | null;
+  unlockWithPasscode: ((passcode: string) => Promise<VaultItemSecret>) | null;
+}
+
+export async function encryptShareEnvelope(
+  ephemeralKey: CryptoKey,
+  secret: VaultItemSecret,
+  policy: SharePolicy,
+  passcode?: string
+): Promise<{ encryptedData: string; iv: string }> {
+  const trimmedPasscode = passcode?.trim() ?? '';
+  let envelope: RawShareEnvelopeV2;
+
+  if (trimmedPasscode) {
+    const kdfSalt = generateSalt(16);
+    const kdfIterations = DEFAULT_KDF_ITERATIONS;
+    const passcodeKey = await deriveMasterKey(trimmedPasscode, kdfSalt, kdfIterations);
+    const inner = await encryptJson(passcodeKey, secret);
+    envelope = {
+      v: 2,
+      policy,
+      passcodeProtected: true,
+      kdfSalt,
+      kdfIterations,
+      innerCiphertext: inner.encryptedData,
+      innerIv: inner.iv,
+    };
+  } else {
+    envelope = {
+      v: 2,
+      policy,
+      passcodeProtected: false,
+      secret,
+    };
+  }
+
+  return encryptJson(ephemeralKey, envelope);
+}
+
+export async function decryptShareEnvelope(
+  ephemeralKey: CryptoKey,
+  encryptedData: string,
+  iv: string
+): Promise<DecodedShareEnvelope> {
+  const raw = await decryptJson<RawShareEnvelopeV2 | VaultItemSecret>(ephemeralKey, encryptedData, iv);
+
+  if (raw && typeof raw === 'object' && 'v' in raw && raw.v === 2) {
+    const env = raw as RawShareEnvelopeV2;
+    const policy: SharePolicy = {
+      allowReveal: Boolean(env.policy?.allowReveal),
+      autoWipeSeconds: Math.min(900, Math.max(30, Number(env.policy?.autoWipeSeconds) || 300)),
+    };
+
+    if (env.passcodeProtected && env.kdfSalt && env.innerCiphertext && env.innerIv) {
+      const salt = env.kdfSalt;
+      const iterations = env.kdfIterations ?? DEFAULT_KDF_ITERATIONS;
+      const innerCiphertext = env.innerCiphertext;
+      const innerIv = env.innerIv;
+
+      return {
+        policy,
+        passcodeProtected: true,
+        secret: null,
+        unlockWithPasscode: async (passcode: string) => {
+          const clean = passcode.trim();
+          if (!clean) throw new Error('Passcode is required.');
+          try {
+            const passcodeKey = await deriveMasterKey(clean, salt, iterations);
+            return await decryptJson<VaultItemSecret>(passcodeKey, innerCiphertext, innerIv);
+          } catch {
+            throw new Error('Incorrect passcode.');
+          }
+        },
+      };
+    }
+
+    return {
+      policy,
+      passcodeProtected: false,
+      secret: env.secret ?? null,
+      unlockWithPasscode: null,
+    };
+  }
+
+  // Backward compatibility with legacy v1 shares (plain VaultItemSecret JSON)
+  return {
+    policy: { allowReveal: true, autoWipeSeconds: 300 },
+    passcodeProtected: false,
+    secret: raw as VaultItemSecret,
+    unlockWithPasscode: null,
+  };
 }
 
 // --- Password Generator & Health Checker ---
