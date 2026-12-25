@@ -13,7 +13,12 @@ export function TableHeader({
   className,
   ...props
 }: React.HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('[&_tr]:border-b [&_tr]:border-border bg-muted/40', className)} {...props} />;
+  return (
+    <thead
+      className={cn('border-b border-border bg-muted/60 [&_tr]:border-b-0', className)}
+      {...props}
+    />
+  );
 }
 
 export function TableBody({
@@ -26,10 +31,7 @@ export function TableBody({
 export function TableRow({ className, ...props }: React.HTMLAttributes<HTMLTableRowElement>) {
   return (
     <tr
-      className={cn(
-        'border-b border-border transition-colors hover:bg-muted/30',
-        className
-      )}
+      className={cn('border-b border-border transition-colors hover:bg-muted/40', className)}
       {...props}
     />
   );
@@ -39,7 +41,7 @@ export function TableHead({ className, ...props }: React.ThHTMLAttributes<HTMLTa
   return (
     <th
       className={cn(
-        'h-10 px-4 text-left align-middle text-xs font-medium uppercase tracking-wider text-muted-foreground leading-normal whitespace-nowrap',
+        'h-10 px-4 text-left align-middle font-mono text-[11px] font-semibold uppercase tracking-wider text-muted-foreground leading-normal whitespace-nowrap',
         className
       )}
       {...props}

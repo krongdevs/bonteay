@@ -14,14 +14,15 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const variantClasses: Record<ButtonVariant, string> = {
   default:
-    'bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-ring',
+    'border border-emerald-500/40 bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 focus-visible:ring-ring',
   secondary:
-    'bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:ring-ring',
+    'border border-border bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:ring-ring',
   outline:
-    'border border-input bg-card text-foreground shadow-xs hover:bg-muted focus-visible:ring-ring',
-  ghost: 'text-foreground hover:bg-muted focus-visible:ring-ring',
+    'border border-border bg-card text-foreground hover:border-emerald-500/45 hover:bg-muted/70 focus-visible:ring-ring',
+  ghost:
+    'border border-transparent text-foreground hover:bg-muted focus-visible:ring-ring',
   destructive:
-    'bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive',
+    'border border-rose-500/40 bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive',
 };
 
 const sizeClasses: Record<ButtonSize, string> = {

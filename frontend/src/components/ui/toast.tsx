@@ -46,17 +46,19 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={toast.id}
             className={cn(
-              'pointer-events-auto flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm shadow-lg',
-              toast.variant === 'success' &&
-                'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950 dark:text-emerald-100',
-              toast.variant === 'error' &&
-                'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800/70 dark:bg-rose-950 dark:text-rose-100',
-              toast.variant === 'default' && 'border-border bg-card text-foreground'
+              'cyber-panel-elevated pointer-events-auto flex items-center gap-2.5 rounded-lg px-3.5 py-2.5 text-sm',
+              toast.variant === 'success' && 'border-l-2 border-l-emerald-500 text-foreground',
+              toast.variant === 'error' && 'border-l-2 border-l-rose-500 text-foreground',
+              toast.variant === 'default' && 'border-l-2 border-l-cyan-500 text-foreground'
             )}
           >
-            {toast.variant === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
-            {toast.variant === 'error' && <AlertTriangle className="h-4 w-4 shrink-0" />}
-            {toast.variant === 'default' && <Info className="h-4 w-4 shrink-0 text-primary" />}
+            {toast.variant === 'success' && (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+            )}
+            {toast.variant === 'error' && (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
+            )}
+            {toast.variant === 'default' && <Info className="h-4 w-4 shrink-0 text-cyan-500" />}
             <span className="flex-1 leading-snug">{toast.message}</span>
             <button
               type="button"
