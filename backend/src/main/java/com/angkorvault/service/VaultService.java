@@ -57,8 +57,9 @@ public class VaultService {
     @Transactional
     public VaultItemResponse updateItem(String oidcSub, String itemId, SaveVaultItemRequest req,
                                         HttpServletRequest httpRequest) {
+        validator.requireValidUuid(itemId, "id");
         validatePayload(req);
-        VaultItem item = vaultItemRepository.findByIdAndOidcSub(itemId, oidcSub)
+        VaultItem item = vaultItemRepository.findByIdAndOidcSub(itemId.trim(), oidcSub)
                 .orElseThrow(() -> new ResourceNotFoundException("Vault item not found"));
 
         item.setEncryptedData(req.encryptedData().trim());
@@ -72,7 +73,8 @@ public class VaultService {
 
     @Transactional
     public void deleteItem(String oidcSub, String itemId, HttpServletRequest httpRequest) {
-        VaultItem item = vaultItemRepository.findByIdAndOidcSub(itemId, oidcSub)
+        validator.requireValidUuid(itemId, "id");
+        VaultItem item = vaultItemRepository.findByIdAndOidcSub(itemId.trim(), oidcSub)
                 .orElseThrow(() -> new ResourceNotFoundException("Vault item not found"));
         vaultItemRepository.delete(item);
         auditService.record(oidcSub, AuditAction.DELETE_ITEM, httpRequest);
