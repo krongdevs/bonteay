@@ -1,10 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import { Share2, Trash2, RefreshCw } from 'lucide-react';
+import Link from 'next/link';
+import { Share2, Trash2, RefreshCw, ShieldAlert } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { PageShell, PageHeader, KpiGrid, KpiCard, TableCard } from '@/components/PageShell';
-import { Button } from '@/components/ui/button';
+import { Button, buttonClasses } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
   Table,
@@ -92,6 +93,21 @@ export default function ActiveSharesPage() {
           />
         </KpiGrid>
 
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-100">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <strong>Enterprise Policy — Rotate Shared Passwords:</strong> Once a recipient opens
+              a static shared password, treat that credential as exposed. Revoke unused links and
+              rotate the password in your vault when their task ends or they leave the team. Prefer{' '}
+              <strong>AngkorGate SSO / RBAC</strong> whenever available.
+            </div>
+          </div>
+          <Link href="/vault" className={buttonClasses({ variant: 'outline', size: 'sm' })}>
+            Go to Vault to Rotate
+          </Link>
+        </div>
+
         <TableCard>
           <Table>
             <TableHeader>
@@ -123,9 +139,14 @@ export default function ActiveSharesPage() {
                     <TableRow key={s.id}>
                       <TableCell className="font-mono text-xs text-foreground">{s.id}</TableCell>
                       <TableCell>
-                        <Badge variant={remaining === 1 ? 'warning' : 'success'}>
-                          {s.viewCount} / {s.maxViews} used
-                        </Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant={remaining === 1 ? 'warning' : 'success'}>
+                            {s.viewCount} / {s.maxViews} used
+                          </Badge>
+                          {s.viewCount > 0 && (
+                            <Badge variant="destructive">Rotate Recommended</Badge>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         <div>{formatDateTime(s.expiresAt)}</div>
