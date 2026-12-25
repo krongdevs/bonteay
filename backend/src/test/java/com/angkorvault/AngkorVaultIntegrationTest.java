@@ -358,6 +358,121 @@ class AngkorVaultIntegrationTest {
     }
 
     @Test
+    void foldersSubfoldersSharedMembersAndBatchImportWorkSecurely() throws Exception {
+        String ip = "198.51.100.77";
+        String aliceEmail = "folders-" + UUID.randomUUID() + "@example.com";
+        String aliceToken = objectMapper.readTree(mockMvc.perform(post("/api/v1/dev/token")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", aliceEmail, "roles", List.of("USER")))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("accessToken").asText();
+        String bobToken = objectMapper.readTree(mockMvc.perform(post("/api/v1/dev/token")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", "folders-bob-" + UUID.randomUUID() + "@example.com", "roles", List.of("USER")))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("accessToken").asText();
+        mockMvc.perform(post("/api/v1/profile/init").with(req -> { req.setRemoteAddr(ip); return req; })
+                .header("Authorization", "Bearer " + aliceToken).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("kdfSalt", b64(16), "kdfIterations", 600_000, "kdfVerifier", b64(32), "kdfVerifierIv", b64(12)))))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/profile/init").with(req -> { req.setRemoteAddr(ip); return req; })
+                .header("Authorization", "Bearer " + bobToken).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("kdfSalt", b64(16), "kdfIterations", 600_000, "kdfVerifier", b64(32), "kdfVerifierIv", b64(12)))))
+                .andExpect(status().isCreated());
+
+        // Create top-level folder
+        MvcResult parentRes = mockMvc.perform(post("/api/v1/folders")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedName", b64(32),
+                                "iv", b64(12),
+                                "isShared", true
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isShared").value(true))
+                .andReturn();
+        String parentId = objectMapper.readTree(parentRes.getResponse().getContentAsString()).get("id").asText();
+
+        // Create subfolder under parent
+        MvcResult childRes = mockMvc.perform(post("/api/v1/folders")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedName", b64(32),
+                                "iv", b64(12),
+                                "parentId", parentId
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.parentId").value(parentId))
+                .andReturn();
+        String childId = objectMapper.readTree(childRes.getResponse().getContentAsString()).get("id").asText();
+
+        // Reject circular move (parent into its own subfolder)
+        mockMvc.perform(put("/api/v1/folders/" + parentId)
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedName", b64(32),
+                                "iv", b64(12),
+                                "parentId", childId
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // Add & remove member on shared folder (Bob cannot modify Alice's folder)
+        mockMvc.perform(post("/api/v1/folders/" + parentId + "/members")
+                        .header("Authorization", "Bearer " + bobToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "intruder@example.com",
+                                "permission", "EDIT"
+                        ))))
+                .andExpect(status().isNotFound());
+
+        MvcResult memberRes = mockMvc.perform(post("/api/v1/folders/" + parentId + "/members")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "teammate@example.com",
+                                "permission", "EDIT"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.members[0].email").value("teammate@example.com"))
+                .andReturn();
+        String memberId = objectMapper.readTree(memberRes.getResponse().getContentAsString())
+                .get("members").get(0).get("id").asText();
+
+        mockMvc.perform(delete("/api/v1/folders/" + parentId + "/members/" + memberId)
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.members").isEmpty());
+
+        // Batch import 2 encrypted items into subfolder
+        mockMvc.perform(post("/api/v1/vault/batch")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "items", List.of(
+                                        Map.of("encryptedData", b64(48), "iv", b64(12), "category", "login", "folderId", childId),
+                                        Map.of("encryptedData", b64(48), "iv", b64(12), "category", "note", "folderId", childId)
+                                )
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.importedCount").value(2));
+
+        // Deleting parent folder safely unassigns items (does NOT delete vault items!)
+        mockMvc.perform(delete("/api/v1/folders/" + parentId)
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/v1/vault")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].folderId").isEmpty());
+    }
+
+    @Test
     void dualLayer2faProtectsGlobalVaultAndRestrictedItemsIndependently() throws Exception {
         String token = mintToken("2fa-user-" + UUID.randomUUID() + "@example.com", List.of("USER"));
         initProfile(token);
