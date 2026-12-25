@@ -56,6 +56,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 path.equals("/api/v1/profile/init")
                         || path.equals("/api/v1/share")
                         || path.equals("/api/v1/dev/token")
+                        || path.startsWith("/api/v1/security/2fa/")
+                        || path.matches("^/api/v1/vault/[^/]+/totp/.*$")
         );
 
         String bucketPrefix;

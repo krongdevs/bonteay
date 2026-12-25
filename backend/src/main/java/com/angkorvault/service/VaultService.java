@@ -4,6 +4,7 @@ import com.angkorvault.dto.VaultDtos.SaveVaultItemRequest;
 import com.angkorvault.dto.VaultDtos.VaultItemResponse;
 import com.angkorvault.entity.AuditAction;
 import com.angkorvault.entity.VaultItem;
+import com.angkorvault.entity.VaultProfile;
 import com.angkorvault.exception.ResourceNotFoundException;
 import com.angkorvault.repository.VaultItemRepository;
 import com.angkorvault.repository.VaultProfileRepository;
@@ -20,19 +21,30 @@ public class VaultService {
     private final VaultProfileRepository profileRepository;
     private final AuditService auditService;
     private final CryptoPayloadValidator validator;
+    private final TotpService totpService;
 
     public VaultService(VaultItemRepository vaultItemRepository,
                         VaultProfileRepository profileRepository,
                         AuditService auditService,
-                        CryptoPayloadValidator validator) {
+                        CryptoPayloadValidator validator,
+                        TotpService totpService) {
         this.vaultItemRepository = vaultItemRepository;
         this.profileRepository = profileRepository;
         this.auditService = auditService;
         this.validator = validator;
+        this.totpService = totpService;
+    }
+
+    public void assertGlobal2faIfEnabled(String oidcSub, String vault2faToken) {
+        VaultProfile profile = profileRepository.findById(oidcSub).orElse(null);
+        if (profile != null && profile.isTotpEnabled()) {
+            totpService.assertValidGlobalToken(vault2faToken, oidcSub);
+        }
     }
 
     @Transactional(readOnly = true)
-    public List<VaultItemResponse> listItems(String oidcSub) {
+    public List<VaultItemResponse> listItems(String oidcSub, String vault2faToken) {
+        assertGlobal2faIfEnabled(oidcSub, vault2faToken);
         return vaultItemRepository.findByOidcSubOrderByUpdatedAtDesc(oidcSub)
                 .stream()
                 .map(this::toResponse)
@@ -40,24 +52,31 @@ public class VaultService {
     }
 
     @Transactional
-    public VaultItemResponse createItem(String oidcSub, SaveVaultItemRequest req, HttpServletRequest httpRequest) {
+    public VaultItemResponse createItem(String oidcSub, SaveVaultItemRequest req,
+                                        String vault2faToken, HttpServletRequest httpRequest) {
         ensureProfileExists(oidcSub);
+        assertGlobal2faIfEnabled(oidcSub, vault2faToken);
         validatePayload(req);
 
-        VaultItem item = vaultItemRepository.save(new VaultItem(
+        VaultItem item = new VaultItem(
                 oidcSub,
                 req.encryptedData().trim(),
                 req.iv().trim(),
                 req.category().trim()
-        ));
+        );
+        if (Boolean.TRUE.equals(req.isRestricted())) {
+            item.setRestricted(true);
+        }
+        VaultItem saved = vaultItemRepository.save(item);
         auditService.record(oidcSub, AuditAction.CREATE_ITEM, httpRequest);
-        return toResponse(item);
+        return toResponse(saved);
     }
 
     @Transactional
     public VaultItemResponse updateItem(String oidcSub, String itemId, SaveVaultItemRequest req,
-                                        HttpServletRequest httpRequest) {
+                                        String vault2faToken, HttpServletRequest httpRequest) {
         validator.requireValidUuid(itemId, "id");
+        assertGlobal2faIfEnabled(oidcSub, vault2faToken);
         validatePayload(req);
         VaultItem item = vaultItemRepository.findByIdAndOidcSub(itemId.trim(), oidcSub)
                 .orElseThrow(() -> new ResourceNotFoundException("Vault item not found"));
@@ -65,6 +84,9 @@ public class VaultService {
         item.setEncryptedData(req.encryptedData().trim());
         item.setIv(req.iv().trim());
         item.setCategory(req.category().trim());
+        if (req.isRestricted() != null && !item.isItemTotpEnabled()) {
+            item.setRestricted(req.isRestricted());
+        }
 
         VaultItem saved = vaultItemRepository.save(item);
         auditService.record(oidcSub, AuditAction.UPDATE_ITEM, httpRequest);
@@ -72,8 +94,9 @@ public class VaultService {
     }
 
     @Transactional
-    public void deleteItem(String oidcSub, String itemId, HttpServletRequest httpRequest) {
+    public void deleteItem(String oidcSub, String itemId, String vault2faToken, HttpServletRequest httpRequest) {
         validator.requireValidUuid(itemId, "id");
+        assertGlobal2faIfEnabled(oidcSub, vault2faToken);
         VaultItem item = vaultItemRepository.findByIdAndOidcSub(itemId.trim(), oidcSub)
                 .orElseThrow(() -> new ResourceNotFoundException("Vault item not found"));
         vaultItemRepository.delete(item);
@@ -97,6 +120,9 @@ public class VaultService {
                 item.getEncryptedData(),
                 item.getIv(),
                 item.getCategory(),
+                item.isRestricted(),
+                item.isItemTotpEnabled(),
+                item.getItemTotpLabel(),
                 item.getCreatedAt(),
                 item.getUpdatedAt()
         );

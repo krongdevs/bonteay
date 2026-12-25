@@ -22,13 +22,16 @@ public class ProfileService {
     private final VaultProfileRepository profileRepository;
     private final AuditService auditService;
     private final CryptoPayloadValidator validator;
+    private final TotpService totpService;
 
     public ProfileService(VaultProfileRepository profileRepository,
                           AuditService auditService,
-                          CryptoPayloadValidator validator) {
+                          CryptoPayloadValidator validator,
+                          TotpService totpService) {
         this.profileRepository = profileRepository;
         this.auditService = auditService;
         this.validator = validator;
+        this.totpService = totpService;
     }
 
     @Transactional(readOnly = true)
@@ -98,6 +101,8 @@ public class ProfileService {
                 profile.getKdfVerifier(),
                 profile.getKdfVerifierIv(),
                 roles,
+                profile.isTotpEnabled(),
+                totpService.countRecoveryCodes(profile.getRecoveryCodesJson()),
                 profile.getCreatedAt(),
                 profile.getUpdatedAt()
         );

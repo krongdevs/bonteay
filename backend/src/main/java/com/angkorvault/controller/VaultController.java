@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,17 +32,22 @@ public class VaultController {
     }
 
     @GetMapping
-    public List<VaultItemResponse> listItems(@AuthenticationPrincipal Jwt jwt) {
-        return vaultService.listItems(jwt.getSubject());
+    public List<VaultItemResponse> listItems(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = "X-Vault-2FA-Token", required = false) String vault2faToken
+    ) {
+        return vaultService.listItems(jwt.getSubject(), vault2faToken);
     }
 
     @PostMapping
     public ResponseEntity<VaultItemResponse> createItem(
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody SaveVaultItemRequest request,
+            @RequestHeader(value = "X-Vault-2FA-Token", required = false) String vault2faToken,
             HttpServletRequest httpRequest
     ) {
-        VaultItemResponse created = vaultService.createItem(jwt.getSubject(), request, httpRequest);
+        VaultItemResponse created = vaultService.createItem(
+                jwt.getSubject(), request, vault2faToken, httpRequest);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
@@ -50,18 +56,20 @@ public class VaultController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String id,
             @Valid @RequestBody SaveVaultItemRequest request,
+            @RequestHeader(value = "X-Vault-2FA-Token", required = false) String vault2faToken,
             HttpServletRequest httpRequest
     ) {
-        return vaultService.updateItem(jwt.getSubject(), id, request, httpRequest);
+        return vaultService.updateItem(jwt.getSubject(), id, request, vault2faToken, httpRequest);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteItem(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String id,
+            @RequestHeader(value = "X-Vault-2FA-Token", required = false) String vault2faToken,
             HttpServletRequest httpRequest
     ) {
-        vaultService.deleteItem(jwt.getSubject(), id, httpRequest);
+        vaultService.deleteItem(jwt.getSubject(), id, vault2faToken, httpRequest);
         return ResponseEntity.noContent().build();
     }
 }
