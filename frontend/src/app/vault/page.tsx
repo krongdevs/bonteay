@@ -1493,6 +1493,13 @@ export default function VaultDashboardPage() {
                   Policy: <strong>{shareAllowReveal ? 'Reveal allowed (15s auto-hide)' : 'Copy-Only (hidden on screen)'}</strong> · Auto-wipes in 5m
                 </span>
               </div>
+              <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
+                Shares the <strong>actual password stored in this item</strong>. AngkorVault
+                cannot change passwords on external sites (like Google) automatically — if you
+                want to share a temporary password, change it on the target site first, save it
+                here, then share (and rotate it again after they finish).
+              </div>
+
               <div className="flex justify-end gap-2">
                 <Link href="/shares" className={buttonClasses({ variant: 'outline' })}>
                   Manage Shares
@@ -1591,6 +1598,13 @@ export default function VaultDashboardPage() {
                   </p>
                 </div>
               </label>
+
+              <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
+                Shares the <strong>actual password stored in this item</strong>. AngkorVault
+                cannot change passwords on external sites (like Google) automatically — if you
+                want to share a temporary password, change it on the target site first, save it
+                here, then share (and rotate it again after they finish).
+              </div>
 
               <div className="flex justify-end gap-2">
                 <Button
