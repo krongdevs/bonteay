@@ -33,6 +33,7 @@ const ACTION_FILTERS: Array<{ value: AuditAction | ''; label: string }> = [
   { value: 'UPDATE_ITEM', label: 'Update Item' },
   { value: 'DELETE_ITEM', label: 'Delete Item' },
   { value: 'CREATE_SHARE', label: 'Create Share' },
+  { value: 'CONSUME_SHARE', label: 'Consume Share' },
   { value: 'REVOKE_SHARE', label: 'Revoke Share' },
 ];
 
@@ -42,7 +43,7 @@ function ActionBadge({ action }: { action: AuditAction }) {
   const variant =
     action === 'DELETE_ITEM' || action === 'REVOKE_SHARE'
       ? 'destructive'
-      : action === 'CREATE_SHARE'
+      : action === 'CREATE_SHARE' || action === 'CONSUME_SHARE'
       ? 'warning'
       : action === 'INIT_VAULT'
       ? 'success'
