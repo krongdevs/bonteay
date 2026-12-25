@@ -26,15 +26,20 @@ const CATEGORIES: Array<{ value: VaultCategory; label: string; icon: React.Compo
 export function VaultItemForm({
   mode,
   initialItem,
+  defaultFolderId = null,
 }: {
   mode: 'create' | 'edit';
   initialItem?: DecryptedVaultItem;
+  defaultFolderId?: string | null;
 }) {
   const router = useRouter();
-  const { createItem, updateItem } = useVault();
+  const { folders, createItem, updateItem } = useVault();
   const { notify } = useToast();
 
   const [category, setCategory] = React.useState<VaultCategory>(initialItem?.category ?? 'login');
+  const [folderId, setFolderId] = React.useState<string>(
+    initialItem?.folderId ?? defaultFolderId ?? ''
+  );
   const [title, setTitle] = React.useState(initialItem?.secret.title ?? '');
   const [url, setUrl] = React.useState(initialItem?.secret.url ?? '');
   const [username, setUsername] = React.useState(initialItem?.secret.username ?? '');
@@ -68,14 +73,15 @@ export function VaultItemForm({
         notes,
       };
       if (mode === 'create') {
-        await createItem(category, secret, isRestricted);
+        await createItem(category, secret, isRestricted, folderId || null);
         notify('Encrypted item saved to vault', 'success');
       } else if (initialItem) {
         await updateItem(
           initialItem.id,
           category,
           secret,
-          initialItem.itemTotpEnabled ? true : isRestricted
+          initialItem.itemTotpEnabled ? true : isRestricted,
+          folderId || null
         );
         notify('Item re-encrypted with a fresh IV and saved', 'success');
       }
@@ -180,6 +186,24 @@ export function VaultItemForm({
                   </button>
                 </div>
                 <PasswordStrengthMeter password={password} />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="item-folder">Folder (Optional)</Label>
+                <select
+                  id="item-folder"
+                  value={folderId}
+                  onChange={(e) => setFolderId(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">No folder (Root / Unfiled)</option>
+                  {folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.isShared ? 'Shared: ' : ''}
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">

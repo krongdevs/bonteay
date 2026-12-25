@@ -24,6 +24,12 @@ import {
   ExternalLink,
   RefreshCw,
   Check,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Users,
+  Upload,
+  Dices,
 } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import {
@@ -50,17 +56,24 @@ import {
 import { useToast } from '@/components/ui/toast';
 import { TotpSetupDialog } from '@/components/TotpSetupModal';
 import { StepUp2faDialog, type SensitiveActionType } from '@/components/StepUp2faDialog';
+import { CreateNewMenu } from '@/components/CreateNewMenu';
+import {
+  FolderFormDialog,
+  SharedFolderMembersDialog,
+} from '@/components/FolderManagerDialogs';
+import { ImportPasswordsDialog } from '@/components/ImportPasswordsDialog';
+import { PasswordGeneratorPanel } from '@/components/PasswordGeneratorPanel';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useVault } from '@/lib/vault';
-import { computeVaultHealth } from '@/lib/crypto';
+import { computeVaultHealth, generatePassword } from '@/lib/crypto';
 import {
   CLIPBOARD_CLEAR_MS,
   SECRET_REMASK_MS,
   copySecretWithAutoClear,
   sanitizeExternalUrl,
 } from '@/lib/security';
-import type { DecryptedVaultItem, TotpSetupDto, VaultCategory } from '@/lib/types';
+import type { DecryptedFolder, DecryptedVaultItem, TotpSetupDto, VaultCategory } from '@/lib/types';
 import { formatDateTime } from '@/lib/utils';
 
 type HealthFilter = 'all' | 'weak' | 'reused' | 'restricted';
@@ -99,6 +112,7 @@ export default function VaultDashboardPage() {
     profile,
     vault2faToken,
     items,
+    folders,
     loadingItems,
     securityPrefs,
     isItemUnlocked,
@@ -106,6 +120,7 @@ export default function VaultDashboardPage() {
     patchItemFlags,
     refreshItems,
     deleteItem,
+    deleteFolder,
     createShareLink,
   } = useVault();
   const { notify } = useToast();
@@ -113,8 +128,23 @@ export default function VaultDashboardPage() {
   const [query, setQuery] = React.useState('');
   const [categoryFilter, setCategoryFilter] = React.useState<VaultCategory | 'all'>('all');
   const [healthFilter, setHealthFilter] = React.useState<HealthFilter>('all');
+  // 'all' | 'unfiled' | <folderId>
+  const [selectedFolder, setSelectedFolder] = React.useState<string>('all');
   const [page, setPage] = React.useState(1);
   const [revealedIds, setRevealedIds] = React.useState<Set<string>>(new Set());
+
+  // Folders, Shared Folders, Import & Quick Password Generator state
+  const [folderDialog, setFolderDialog] = React.useState<{
+    mode: 'create' | 'rename';
+    isShared: boolean;
+    parentId: string | null;
+    editing: DecryptedFolder | null;
+  } | null>(null);
+  const [membersFolder, setMembersFolder] = React.useState<DecryptedFolder | null>(null);
+  const [deleteFolderTarget, setDeleteFolderTarget] = React.useState<DecryptedFolder | null>(null);
+  const [deletingFolder, setDeletingFolder] = React.useState(false);
+  const [importOpen, setImportOpen] = React.useState(false);
+  const [genOpen, setGenOpen] = React.useState(false);
 
   // Delete confirmation dialog state
   const [deleteTarget, setDeleteTarget] = React.useState<DecryptedVaultItem | null>(null);
@@ -124,9 +154,13 @@ export default function VaultDashboardPage() {
   const [shareTarget, setShareTarget] = React.useState<DecryptedVaultItem | null>(null);
   const [shareHours, setShareHours] = React.useState(24);
   const [shareMaxViews, setShareMaxViews] = React.useState(1);
+  const [shareAllowReveal, setShareAllowReveal] = React.useState(false); // Enterprise default: Copy-Only
+  const [sharePasscode, setSharePasscode] = React.useState('');
   const [creatingShare, setCreatingShare] = React.useState(false);
   const [generatedShareUrl, setGeneratedShareUrl] = React.useState<string | null>(null);
+  const [generatedPasscode, setGeneratedPasscode] = React.useState<string | null>(null);
   const [copiedShare, setCopiedShare] = React.useState(false);
+  const [copiedPasscode, setCopiedPasscode] = React.useState(false);
 
   // Step-Up 2FA Gate dialog (protects revealing, copying, sharing, editing, and unlocking secrets)
   const [stepUpState, setStepUpState] = React.useState<{
@@ -168,6 +202,14 @@ export default function VaultDashboardPage() {
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((item) => {
+      if (selectedFolder === 'unfiled' && item.folderId) return false;
+      if (
+        selectedFolder !== 'all' &&
+        selectedFolder !== 'unfiled' &&
+        item.folderId !== selectedFolder
+      ) {
+        return false;
+      }
       if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
       if (healthFilter === 'weak' && !health.weakIds.has(item.id)) return false;
       if (healthFilter === 'reused' && !health.reusedIds.has(item.id)) return false;
@@ -180,11 +222,65 @@ export default function VaultDashboardPage() {
         item.secret.notes.toLowerCase().includes(q)
       );
     });
-  }, [items, query, categoryFilter, healthFilter, health]);
+  }, [items, query, selectedFolder, categoryFilter, healthFilter, health]);
+
+  // Build hierarchical folder list with nesting depth
+  const orderedFolders = React.useMemo(() => {
+    const byParent = new Map<string | null, DecryptedFolder[]>();
+    for (const f of folders) {
+      const key = f.parentId && folders.some((p) => p.id === f.parentId) ? f.parentId : null;
+      const list = byParent.get(key) ?? [];
+      list.push(f);
+      byParent.set(key, list);
+    }
+    const flat: Array<{ folder: DecryptedFolder; depth: number; count: number }> = [];
+    const countMap = new Map<string, number>();
+    for (const it of items) {
+      if (it.folderId) countMap.set(it.folderId, (countMap.get(it.folderId) ?? 0) + 1);
+    }
+    const walk = (parentId: string | null, depth: number) => {
+      for (const f of byParent.get(parentId) ?? []) {
+        flat.push({ folder: f, depth, count: countMap.get(f.id) ?? 0 });
+        walk(f.id, Math.min(depth + 1, 4));
+      }
+    };
+    walk(null, 0);
+    return flat;
+  }, [folders, items]);
+
+  const unfiledCount = React.useMemo(
+    () => items.filter((it) => !it.folderId).length,
+    [items]
+  );
+
+  const activeFolderObj = React.useMemo(
+    () =>
+      selectedFolder !== 'all' && selectedFolder !== 'unfiled'
+        ? folders.find((f) => f.id === selectedFolder) ?? null
+        : null,
+    [selectedFolder, folders]
+  );
+
+  const confirmDeleteFolder = async () => {
+    if (!deleteFolderTarget) return;
+    setDeletingFolder(true);
+    try {
+      await deleteFolder(deleteFolderTarget.id);
+      if (selectedFolder === deleteFolderTarget.id) {
+        setSelectedFolder('all');
+      }
+      notify(`Folder "${deleteFolderTarget.name}" deleted (records kept in Unfiled)`, 'success');
+      setDeleteFolderTarget(null);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to delete folder', 'error');
+    } finally {
+      setDeletingFolder(false);
+    }
+  };
 
   React.useEffect(() => {
     setPage(1);
-  }, [query, categoryFilter, healthFilter]);
+  }, [query, selectedFolder, categoryFilter, healthFilter]);
 
   const pageItems = React.useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
@@ -331,8 +427,12 @@ export default function VaultDashboardPage() {
     setShareTarget(item);
     setShareHours(24);
     setShareMaxViews(1);
+    setShareAllowReveal(false);
+    setSharePasscode('');
     setGeneratedShareUrl(null);
+    setGeneratedPasscode(null);
     setCopiedShare(false);
+    setCopiedPasscode(false);
   };
 
   const openShareDialog = (item: DecryptedVaultItem) => {
@@ -348,14 +448,35 @@ export default function VaultDashboardPage() {
     if (!shareTarget) return;
     setCreatingShare(true);
     try {
-      const res = await createShareLink(shareTarget.secret, shareHours, shareMaxViews);
+      const trimmedPasscode = sharePasscode.trim();
+      const res = await createShareLink(shareTarget.secret, shareHours, shareMaxViews, {
+        allowReveal: shareAllowReveal,
+        passcode: trimmedPasscode || undefined,
+        autoWipeSeconds: 300,
+      });
       setGeneratedShareUrl(res.url);
-      notify('Encrypted one-time share link created', 'success');
+      setGeneratedPasscode(trimmedPasscode || null);
+      notify(
+        trimmedPasscode
+          ? 'Double-encrypted share link created (passcode protected)'
+          : 'Encrypted one-time share link created',
+        'success'
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to create share link', 'error');
     } finally {
       setCreatingShare(false);
     }
+  };
+
+  const copySharePasscode = async () => {
+    if (!generatedPasscode) return;
+    await copySecretWithAutoClear(generatedPasscode, CLIPBOARD_CLEAR_MS, () => {
+      notify('Share passcode cleared from clipboard', 'default');
+    });
+    setCopiedPasscode(true);
+    notify('Passcode copied — send over a SEPARATE channel (auto-clears in 30s)', 'success');
+    window.setTimeout(() => setCopiedPasscode(false), 2000);
   };
 
   const copyShareUrl = async () => {
@@ -535,10 +656,37 @@ export default function VaultDashboardPage() {
                 <RefreshCw className={`h-4 w-4 ${loadingItems ? 'animate-spin' : ''}`} />
                 <span>Refresh</span>
               </Button>
-              <Link href="/vault/new" className={buttonClasses()}>
-                <Plus className="h-4 w-4" />
-                <span>New Item</span>
-              </Link>
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <Upload className="h-4 w-4" />
+                <span>Import</span>
+              </Button>
+              <CreateNewMenu
+                onNewRecord={() =>
+                  router.push(
+                    activeFolderObj
+                      ? `/vault/new?folderId=${encodeURIComponent(activeFolderObj.id)}`
+                      : '/vault/new'
+                  )
+                }
+                onNewFolder={() =>
+                  setFolderDialog({
+                    mode: 'create',
+                    isShared: false,
+                    parentId: activeFolderObj?.id ?? null,
+                    editing: null,
+                  })
+                }
+                onNewSharedFolder={() =>
+                  setFolderDialog({
+                    mode: 'create',
+                    isShared: true,
+                    parentId: null,
+                    editing: null,
+                  })
+                }
+                onGeneratePassword={() => setGenOpen(true)}
+                onImportPasswords={() => setImportOpen(true)}
+              />
             </>
           }
         />
@@ -601,6 +749,151 @@ export default function VaultDashboardPage() {
             }
           />
         </KpiGrid>
+
+        {/* Folders & Subfolders Strip */}
+        <FilterBarCard>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              <Folder className="h-4 w-4 text-primary" />
+              <span>Folders &amp; Subfolders</span>
+              <Badge variant="outline">{folders.length}</Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setFolderDialog({
+                    mode: 'create',
+                    isShared: false,
+                    parentId: activeFolderObj?.id ?? null,
+                    editing: null,
+                  })
+                }
+              >
+                <FolderPlus className="h-3.5 w-3.5" />
+                <span>New Folder</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setFolderDialog({
+                    mode: 'create',
+                    isShared: true,
+                    parentId: null,
+                    editing: null,
+                  })
+                }
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>Shared Folder</span>
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setImportOpen(true)}>
+                <Upload className="h-3.5 w-3.5" />
+                <span>Import My Passwords</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              variant={selectedFolder === 'all' ? 'default' : 'outline'}
+              onClick={() => setSelectedFolder('all')}
+            >
+              <span>All Records</span>
+              <span className="font-mono opacity-80">({items.length})</span>
+            </Button>
+            <Button
+              size="sm"
+              variant={selectedFolder === 'unfiled' ? 'default' : 'outline'}
+              onClick={() => setSelectedFolder('unfiled')}
+            >
+              <span>Unfiled</span>
+              <span className="font-mono opacity-80">({unfiledCount})</span>
+            </Button>
+            {orderedFolders.map(({ folder, depth, count }) => {
+              const active = selectedFolder === folder.id;
+              return (
+                <div
+                  key={folder.id}
+                  className="inline-flex items-center rounded-md border border-border bg-background"
+                  style={{ marginLeft: depth > 0 ? `${depth * 6}px` : undefined }}
+                >
+                  <Button
+                    size="sm"
+                    variant={active ? 'default' : 'ghost'}
+                    className="rounded-r-none border-0"
+                    onClick={() => setSelectedFolder(folder.id)}
+                  >
+                    {folder.isShared ? (
+                      <Users className="h-3.5 w-3.5 text-emerald-500" />
+                    ) : active ? (
+                      <FolderOpen className="h-3.5 w-3.5" />
+                    ) : (
+                      <Folder className="h-3.5 w-3.5 text-amber-500" />
+                    )}
+                    <span>{depth > 0 ? `↳ ${folder.name}` : folder.name}</span>
+                    <span className="font-mono opacity-75">({count})</span>
+                  </Button>
+                  {active && (
+                    <div className="flex items-center gap-0.5 border-l border-border px-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFolderDialog({
+                            mode: 'create',
+                            isShared: false,
+                            parentId: folder.id,
+                            editing: null,
+                          })
+                        }
+                        title="Add subfolder"
+                        className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <FolderPlus className="h-3.5 w-3.5" />
+                      </button>
+                      {folder.isShared && (
+                        <button
+                          type="button"
+                          onClick={() => setMembersFolder(folder)}
+                          title="Manage shared folder members"
+                          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFolderDialog({
+                            mode: 'rename',
+                            isShared: folder.isShared,
+                            parentId: folder.parentId,
+                            editing: folder,
+                          })
+                        }
+                        title="Rename or move folder"
+                        className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteFolderTarget(folder)}
+                        title="Delete folder"
+                        className="rounded p-1 text-destructive hover:bg-destructive/10"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </FilterBarCard>
 
         <FilterBarCard>
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -875,6 +1168,79 @@ export default function VaultDashboardPage() {
           />
         </TableCard>
 
+        {/* Folder Create / Rename Dialog */}
+        <FolderFormDialog
+          open={folderDialog !== null}
+          onOpenChange={(open) => {
+            if (!open) setFolderDialog(null);
+          }}
+          mode={folderDialog?.mode ?? 'create'}
+          isSharedDefault={folderDialog?.isShared ?? false}
+          parentIdDefault={folderDialog?.parentId ?? null}
+          editingFolder={folderDialog?.editing ?? null}
+        />
+
+        {/* Shared Folder Members Dialog */}
+        <SharedFolderMembersDialog
+          folder={membersFolder}
+          onClose={() => setMembersFolder(null)}
+        />
+
+        {/* Delete Folder Confirmation Dialog */}
+        <Dialog
+          open={deleteFolderTarget !== null}
+          onOpenChange={(open) => {
+            if (!open) setDeleteFolderTarget(null);
+          }}
+          title="Delete Folder"
+          description="Records inside this folder (and any subfolders) will NOT be deleted — they will safely move to Unfiled."
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-foreground">
+              Delete folder <strong>{deleteFolderTarget?.name}</strong>?
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setDeleteFolderTarget(null)}>
+                Cancel
+              </Button>
+              <Button variant="destructive" onClick={confirmDeleteFolder} disabled={deletingFolder}>
+                {deletingFolder ? 'Deleting...' : 'Delete Folder'}
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+
+        {/* Import Passwords CSV Dialog */}
+        <ImportPasswordsDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          defaultFolderId={activeFolderObj?.id ?? null}
+        />
+
+        {/* Quick Password Generator Dialog */}
+        <Dialog
+          open={genOpen}
+          onOpenChange={setGenOpen}
+          title="Generate Strong Password"
+          description="Uses native CSPRNG (crypto.getRandomValues) inside your browser."
+        >
+          <div className="space-y-4">
+            <PasswordGeneratorPanel
+              onApply={(val) => {
+                void navigator.clipboard.writeText(val);
+                notify('Generated password copied to clipboard', 'success');
+                setGenOpen(false);
+              }}
+            />
+            <div className="flex justify-end">
+              <Button variant="outline" onClick={() => setGenOpen(false)}>
+                <Dices className="h-4 w-4" />
+                <span>Close</span>
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+
         {/* Step-Up 2FA verification dialog */}
         <StepUp2faDialog
           item={stepUpState?.item ?? null}
@@ -1070,31 +1436,62 @@ export default function VaultDashboardPage() {
             if (!open) setShareTarget(null);
           }}
           title="Create One-Time Secure Share"
-          description="Encrypts a copy with a fresh ephemeral AES-256-GCM key placed solely inside the URL #fragment."
+          description="Encrypts a copy with an ephemeral AES-256-GCM key in the URL #fragment, plus optional double-encryption passcode and Copy-Only policy."
         >
           {generatedShareUrl ? (
             <div className="space-y-4">
               <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-100">
-                Link created! The decryption key after <code>#</code> never leaves your browser
-                and is not stored by AngkorVault.
+                Link created! The key after <code>#</code> never leaves your browser and preview
+                bots cannot auto-consume the link.
               </div>
-              <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-2.5">
-                <code className="flex-1 break-all font-mono text-xs text-foreground">
-                  {generatedShareUrl}
-                </code>
-                <Button variant="outline" size="sm" onClick={copyShareUrl}>
-                  {copiedShare ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy
-                    </>
-                  )}
-                </Button>
+              <div className="space-y-1.5">
+                <Label>Channel 1 — Share Link</Label>
+                <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-2.5">
+                  <code className="min-w-0 flex-1 break-all font-mono text-xs text-foreground">
+                    {generatedShareUrl}
+                  </code>
+                  <Button variant="outline" size="sm" onClick={copyShareUrl}>
+                    {copiedShare ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+              {generatedPasscode && (
+                <div className="space-y-1.5">
+                  <Label>Channel 2 — Separate Passcode (send via SMS / Phone / Signal)</Label>
+                  <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50/70 p-2.5 dark:border-amber-800/60 dark:bg-amber-950/30">
+                    <code className="min-w-0 flex-1 break-all font-mono text-sm font-semibold text-foreground">
+                      {generatedPasscode}
+                    </code>
+                    <Button variant="outline" size="sm" onClick={copySharePasscode}>
+                      {copiedPasscode ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span>
+                  Policy: <strong>{shareAllowReveal ? 'Reveal allowed (15s auto-hide)' : 'Copy-Only (hidden on screen)'}</strong> · Auto-wipes in 5m
+                </span>
               </div>
               <div className="flex justify-end gap-2">
                 <Link href="/shares" className={buttonClasses({ variant: 'outline' })}>
@@ -1135,6 +1532,66 @@ export default function VaultDashboardPage() {
                   />
                 </div>
               </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="share-passcode-input">
+                    Out-of-Band Passcode (Recommended)
+                  </Label>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setSharePasscode(
+                        generatePassword({
+                          length: 12,
+                          uppercase: true,
+                          lowercase: true,
+                          numbers: true,
+                          symbols: false,
+                        })
+                      )
+                    }
+                  >
+                    Generate
+                  </Button>
+                </div>
+                <Input
+                  id="share-passcode-input"
+                  type="text"
+                  autoComplete="off"
+                  value={sharePasscode}
+                  onChange={(e) => setSharePasscode(e.target.value)}
+                  placeholder="Optional second-channel passcode / PIN"
+                  className="font-mono"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Double-encrypts the payload with PBKDF2-SHA256 (600,000 iterations). Even if the
+                  share link is leaked, it cannot be decrypted without this passcode.
+                </p>
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-muted/25 p-3">
+                <input
+                  type="checkbox"
+                  checked={!shareAllowReveal}
+                  onChange={(e) => setShareAllowReveal(!e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-primary"
+                />
+                <div className="space-y-0.5">
+                  <div className="text-sm font-medium text-foreground">
+                    Copy-Only Mode (Recommended)
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Hides plaintext on screen (prevents screenshots, shoulder-surfing &amp;
+                    screen-shares). Note: copied passwords live in the OS clipboard briefly
+                    (auto-cleared after 30s) — for true zero-visibility login, prefer{' '}
+                    <strong>AngkorGate SSO</strong> or browser autofill.
+                  </p>
+                </div>
+              </label>
+
               <div className="flex justify-end gap-2">
                 <Button
                   type="button"

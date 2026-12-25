@@ -1,11 +1,15 @@
 'use client';
 
 import * as React from 'react';
+import { useSearchParams } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { PageShell, PageHeader } from '@/components/PageShell';
 import { VaultItemForm } from '@/components/VaultItemForm';
 
-export default function NewVaultItemPage() {
+function NewVaultItemInner() {
+  const searchParams = useSearchParams();
+  const folderId = searchParams.get('folderId');
+
   return (
     <AppShell>
       <PageShell tier="form">
@@ -15,8 +19,16 @@ export default function NewVaultItemPage() {
           backHref="/vault"
           backLabel="Back to Vault"
         />
-        <VaultItemForm mode="create" />
+        <VaultItemForm mode="create" defaultFolderId={folderId} />
       </PageShell>
     </AppShell>
+  );
+}
+
+export default function NewVaultItemPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <NewVaultItemInner />
+    </React.Suspense>
   );
 }

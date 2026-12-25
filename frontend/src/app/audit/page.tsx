@@ -35,17 +35,20 @@ const ACTION_FILTERS: Array<{ value: AuditAction | ''; label: string }> = [
   { value: 'CREATE_SHARE', label: 'Create Share' },
   { value: 'CONSUME_SHARE', label: 'Consume Share' },
   { value: 'REVOKE_SHARE', label: 'Revoke Share' },
+  { value: 'CREATE_FOLDER', label: 'Create Folder' },
+  { value: 'SHARE_FOLDER', label: 'Share Folder' },
+  { value: 'IMPORT_ITEMS', label: 'Import Items' },
 ];
 
 const PAGE_SIZE = 15;
 
 function ActionBadge({ action }: { action: AuditAction }) {
   const variant =
-    action === 'DELETE_ITEM' || action === 'REVOKE_SHARE'
+    action === 'DELETE_ITEM' || action === 'REVOKE_SHARE' || action === 'DELETE_FOLDER'
       ? 'destructive'
-      : action === 'CREATE_SHARE' || action === 'CONSUME_SHARE'
+      : action === 'CREATE_SHARE' || action === 'CONSUME_SHARE' || action === 'SHARE_FOLDER'
       ? 'warning'
-      : action === 'INIT_VAULT'
+      : action === 'INIT_VAULT' || action === 'IMPORT_ITEMS'
       ? 'success'
       : 'default';
   return <Badge variant={variant}>{action}</Badge>;
