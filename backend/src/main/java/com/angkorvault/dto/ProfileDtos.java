@@ -38,6 +38,8 @@ public final class ProfileDtos {
             String kdfVerifier,
             String kdfVerifierIv,
             List<String> roles,
+            boolean totpEnabled,
+            int recoveryCodesRemaining,
             Instant createdAt,
             Instant updatedAt
     ) {

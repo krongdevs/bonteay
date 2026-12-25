@@ -22,7 +22,9 @@ public final class VaultDtos {
 
             @NotBlank(message = "category is required")
             @Pattern(regexp = "^(login|card|note)$", message = "category must be login, card, or note")
-            String category
+            String category,
+
+            Boolean isRestricted
     ) {
     }
 
@@ -31,6 +33,9 @@ public final class VaultDtos {
             String encryptedData,
             String iv,
             String category,
+            boolean isRestricted,
+            boolean itemTotpEnabled,
+            String itemTotpLabel,
             Instant createdAt,
             Instant updatedAt
     ) {
