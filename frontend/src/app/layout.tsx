@@ -28,13 +28,16 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
-        <ThemeProvider>
-          <ToastProvider>
-            <AuthProvider>
-              <VaultProvider>{children}</VaultProvider>
-            </AuthProvider>
-          </ToastProvider>
-        </ThemeProvider>
+        <div className="cyber-grid-bg" aria-hidden="true" />
+        <div className="relative z-10 min-h-screen">
+          <ThemeProvider>
+            <ToastProvider>
+              <AuthProvider>
+                <VaultProvider>{children}</VaultProvider>
+              </AuthProvider>
+            </ToastProvider>
+          </ThemeProvider>
+        </div>
       </body>
     </html>
   );
