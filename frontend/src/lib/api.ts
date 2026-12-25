@@ -1,11 +1,14 @@
 import { APP_CONFIG } from '@/lib/config';
 import type {
   AuditAction,
+  BatchImportResponseDto,
   ConsumeShareResponseDto,
   CreateShareResponseDto,
   DevStatusDto,
   DevTokenResponseDto,
+  EncryptedFolderDto,
   EncryptedVaultItemDto,
+  FolderPermission,
   ItemRestrictionDto,
   ItemTotpEnableDto,
   ItemTotpVerifyDto,
@@ -128,12 +131,31 @@ export const api = {
       iv: string;
       category: VaultCategory;
       isRestricted?: boolean;
+      folderId?: string | null;
     },
     vault2faToken?: string | null
   ) =>
     request<EncryptedVaultItemDto>(
       '/api/v1/vault',
       { method: 'POST', body: JSON.stringify(body) },
+      token,
+      vault2faToken
+    ),
+
+  batchImportVaultItems: (
+    token: string,
+    items: Array<{
+      encryptedData: string;
+      iv: string;
+      category: VaultCategory;
+      isRestricted?: boolean;
+      folderId?: string | null;
+    }>,
+    vault2faToken?: string | null
+  ) =>
+    request<BatchImportResponseDto>(
+      '/api/v1/vault/batch',
+      { method: 'POST', body: JSON.stringify({ items }) },
       token,
       vault2faToken
     ),
@@ -146,12 +168,76 @@ export const api = {
       iv: string;
       category: VaultCategory;
       isRestricted?: boolean;
+      folderId?: string | null;
     },
     vault2faToken?: string | null
   ) =>
     request<EncryptedVaultItemDto>(
       `/api/v1/vault/${encodeURIComponent(id)}`,
       { method: 'PUT', body: JSON.stringify(body) },
+      token,
+      vault2faToken
+    ),
+
+  // Folders & Shared Folders
+  listFolders: (token: string, vault2faToken?: string | null) =>
+    request<EncryptedFolderDto[]>('/api/v1/folders', {}, token, vault2faToken),
+
+  createFolder: (
+    token: string,
+    body: { encryptedName: string; iv: string; parentId?: string | null; isShared?: boolean },
+    vault2faToken?: string | null
+  ) =>
+    request<EncryptedFolderDto>(
+      '/api/v1/folders',
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+      vault2faToken
+    ),
+
+  updateFolder: (
+    token: string,
+    id: string,
+    body: { encryptedName: string; iv: string; parentId?: string | null; isShared?: boolean },
+    vault2faToken?: string | null
+  ) =>
+    request<EncryptedFolderDto>(
+      `/api/v1/folders/${encodeURIComponent(id)}`,
+      { method: 'PUT', body: JSON.stringify(body) },
+      token,
+      vault2faToken
+    ),
+
+  deleteFolder: (token: string, id: string, vault2faToken?: string | null) =>
+    request<void>(
+      `/api/v1/folders/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token,
+      vault2faToken
+    ),
+
+  addFolderMember: (
+    token: string,
+    folderId: string,
+    body: { email: string; permission: FolderPermission },
+    vault2faToken?: string | null
+  ) =>
+    request<EncryptedFolderDto>(
+      `/api/v1/folders/${encodeURIComponent(folderId)}/members`,
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+      vault2faToken
+    ),
+
+  removeFolderMember: (
+    token: string,
+    folderId: string,
+    memberId: string,
+    vault2faToken?: string | null
+  ) =>
+    request<EncryptedFolderDto>(
+      `/api/v1/folders/${encodeURIComponent(folderId)}/members/${encodeURIComponent(memberId)}`,
+      { method: 'DELETE' },
       token,
       vault2faToken
     ),

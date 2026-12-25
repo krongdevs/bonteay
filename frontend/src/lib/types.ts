@@ -13,6 +13,7 @@ export interface EncryptedVaultItemDto {
   encryptedData: string;
   iv: string;
   category: VaultCategory;
+  folderId: string | null;
   isRestricted: boolean;
   itemTotpEnabled: boolean;
   itemTotpLabel: string | null;
@@ -23,6 +24,7 @@ export interface EncryptedVaultItemDto {
 export interface DecryptedVaultItem {
   id: string;
   category: VaultCategory;
+  folderId: string | null;
   secret: VaultItemSecret;
   isRestricted: boolean;
   itemTotpEnabled: boolean;
@@ -30,6 +32,42 @@ export interface DecryptedVaultItem {
   createdAt: string;
   updatedAt: string;
   decryptionError?: boolean;
+}
+
+export type FolderPermission = 'READ' | 'EDIT' | 'MANAGE';
+
+export interface FolderMemberDto {
+  id: string;
+  email: string;
+  permission: FolderPermission;
+  createdAt: string;
+}
+
+export interface EncryptedFolderDto {
+  id: string;
+  parentId: string | null;
+  encryptedName: string;
+  iv: string;
+  isShared: boolean;
+  members: FolderMemberDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DecryptedFolder {
+  id: string;
+  parentId: string | null;
+  name: string;
+  isShared: boolean;
+  members: FolderMemberDto[];
+  createdAt: string;
+  updatedAt: string;
+  decryptionError?: boolean;
+}
+
+export interface BatchImportResponseDto {
+  importedCount: number;
+  items: EncryptedVaultItemDto[];
 }
 
 export interface ProfileResponseDto {
@@ -137,7 +175,12 @@ export type AuditAction =
   | 'RESTRICT_ITEM'
   | 'ENABLE_ITEM_2FA'
   | 'DISABLE_ITEM_2FA'
-  | 'UNLOCK_RESTRICTED_ITEM';
+  | 'UNLOCK_RESTRICTED_ITEM'
+  | 'CREATE_FOLDER'
+  | 'UPDATE_FOLDER'
+  | 'DELETE_FOLDER'
+  | 'SHARE_FOLDER'
+  | 'IMPORT_ITEMS';
 
 export interface AuditLogDto {
   id: string;

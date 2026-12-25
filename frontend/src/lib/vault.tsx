@@ -10,6 +10,7 @@ import {
   decryptJson,
   deriveMasterKey,
   encryptJson,
+  encryptShareEnvelope,
   generateEphemeralShareKey,
   generateSalt,
   verifyMasterKey,
@@ -21,8 +22,11 @@ import {
   type VaultSecurityPrefs,
 } from '@/lib/security';
 import type {
+  DecryptedFolder,
   DecryptedVaultItem,
+  EncryptedFolderDto,
   EncryptedVaultItemDto,
+  FolderPermission,
   ProfileResponseDto,
   VaultCategory,
   VaultItemSecret,
@@ -43,6 +47,7 @@ interface VaultContextValue {
   isUnlocked: boolean;
   vault2faToken: string | null;
   items: DecryptedVaultItem[];
+  folders: DecryptedFolder[];
   loadingItems: boolean;
   remainingLockSeconds: number;
   securityPrefs: VaultSecurityPrefs;
@@ -65,21 +70,48 @@ interface VaultContextValue {
   createItem: (
     category: VaultCategory,
     secret: VaultItemSecret,
-    isRestricted?: boolean
+    isRestricted?: boolean,
+    folderId?: string | null
   ) => Promise<DecryptedVaultItem>;
   updateItem: (
     id: string,
     category: VaultCategory,
     secret: VaultItemSecret,
-    isRestricted?: boolean
+    isRestricted?: boolean,
+    folderId?: string | null
   ) => Promise<DecryptedVaultItem>;
   deleteItem: (id: string) => Promise<void>;
+  importItems: (
+    entries: Array<{ category: VaultCategory; secret: VaultItemSecret; folderId?: string | null }>
+  ) => Promise<number>;
+  createFolder: (name: string, parentId?: string | null, isShared?: boolean) => Promise<DecryptedFolder>;
+  updateFolder: (
+    id: string,
+    name: string,
+    parentId?: string | null,
+    isShared?: boolean
+  ) => Promise<DecryptedFolder>;
+  deleteFolder: (id: string) => Promise<void>;
+  addFolderMember: (
+    folderId: string,
+    email: string,
+    permission: FolderPermission
+  ) => Promise<DecryptedFolder>;
+  removeFolderMember: (folderId: string, memberId: string) => Promise<DecryptedFolder>;
   exportEncryptedBackup: () => Promise<string>;
   createShareLink: (
     secret: VaultItemSecret,
     expiresInHours: number,
-    maxViews: number
-  ) => Promise<{ url: string; shareId: string; expiresAt: string; maxViews: number }>;
+    maxViews: number,
+    options?: { allowReveal?: boolean; passcode?: string; autoWipeSeconds?: number }
+  ) => Promise<{
+    url: string;
+    shareId: string;
+    expiresAt: string;
+    maxViews: number;
+    passcodeProtected: boolean;
+    allowReveal: boolean;
+  }>;
 }
 
 const VaultContext = React.createContext<VaultContextValue | null>(null);
@@ -95,6 +127,7 @@ async function decryptAll(
         return {
           id: item.id,
           category: item.category,
+          folderId: item.folderId ?? null,
           secret,
           isRestricted: Boolean(item.isRestricted),
           itemTotpEnabled: Boolean(item.itemTotpEnabled),
@@ -106,12 +139,46 @@ async function decryptAll(
         return {
           id: item.id,
           category: item.category,
+          folderId: item.folderId ?? null,
           secret: { title: 'Unable to decrypt', username: '', password: '', url: '', notes: '' },
           isRestricted: Boolean(item.isRestricted),
           itemTotpEnabled: Boolean(item.itemTotpEnabled),
           itemTotpLabel: item.itemTotpLabel ?? null,
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
+          decryptionError: true,
+        };
+      }
+    })
+  );
+}
+
+async function decryptAllFolders(
+  key: CryptoKey,
+  encrypted: EncryptedFolderDto[]
+): Promise<DecryptedFolder[]> {
+  return Promise.all(
+    encrypted.map(async (f) => {
+      try {
+        const parsed = await decryptJson<{ name: string }>(key, f.encryptedName, f.iv);
+        return {
+          id: f.id,
+          parentId: f.parentId ?? null,
+          name: parsed.name || 'Untitled Folder',
+          isShared: Boolean(f.isShared),
+          members: f.members ?? [],
+          createdAt: f.createdAt,
+          updatedAt: f.updatedAt,
+        };
+      } catch {
+        return {
+          id: f.id,
+          parentId: f.parentId ?? null,
+          name: 'Unable to decrypt',
+          isShared: Boolean(f.isShared),
+          members: f.members ?? [],
+          createdAt: f.createdAt,
+          updatedAt: f.updatedAt,
           decryptionError: true,
         };
       }
@@ -132,6 +199,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = React.useState<ProfileResponseDto | null>(null);
   const [profileState, setProfileState] = React.useState<ProfileState>('unknown');
   const [items, setItems] = React.useState<DecryptedVaultItem[]>([]);
+  const [folders, setFolders] = React.useState<DecryptedFolder[]>([]);
   const [loadingItems, setLoadingItems] = React.useState(false);
 
   const [securityPrefs, setSecurityPrefs] = React.useState<VaultSecurityPrefs>(
@@ -192,6 +260,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     setVault2faToken(null);
     setUnlockedRestrictedItems({});
     setItems([]);
+    setFolders([]);
     setRemainingLockSeconds(timeoutSeconds);
   }, [timeoutSeconds]);
 
@@ -303,9 +372,16 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     async (key: CryptoKey, activeToken: string, active2faToken?: string | null) => {
       setLoadingItems(true);
       try {
-        const encrypted = await api.listVaultItems(activeToken, active2faToken);
-        const decrypted = await decryptAll(key, encrypted);
-        setItems(decrypted);
+        const [encryptedItems, encryptedFolders] = await Promise.all([
+          api.listVaultItems(activeToken, active2faToken),
+          api.listFolders(activeToken, active2faToken).catch(() => [] as EncryptedFolderDto[]),
+        ]);
+        const [decryptedItems, decryptedFolders] = await Promise.all([
+          decryptAll(key, encryptedItems),
+          decryptAllFolders(key, encryptedFolders),
+        ]);
+        setItems(decryptedItems);
+        setFolders(decryptedFolders);
       } finally {
         setLoadingItems(false);
       }
@@ -405,7 +481,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
-      const encrypted = await api.listVaultItems(token, active2faToken);
+      const [encrypted, encryptedFolders] = await Promise.all([
+        api.listVaultItems(token, active2faToken),
+        api.listFolders(token, active2faToken).catch(() => [] as EncryptedFolderDto[]),
+      ]);
       if (!activeProfile.kdfVerifier && encrypted.length > 0) {
         try {
           await decryptJson<VaultItemSecret>(derivedKey, encrypted[0].encryptedData, encrypted[0].iv);
@@ -414,26 +493,36 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const decrypted = await decryptAll(derivedKey, encrypted);
+      const [decrypted, decryptedFolders] = await Promise.all([
+        decryptAll(derivedKey, encrypted),
+        decryptAllFolders(derivedKey, encryptedFolders),
+      ]);
       lastActivityRef.current = Date.now();
       setMasterKey(derivedKey);
       setItems(decrypted);
+      setFolders(decryptedFolders);
     },
     [token, profile, vault2faToken, refreshProfile]
   );
 
   const createItem = React.useCallback(
-    async (category: VaultCategory, secret: VaultItemSecret, isRestricted = false) => {
+    async (
+      category: VaultCategory,
+      secret: VaultItemSecret,
+      isRestricted = false,
+      folderId: string | null = null
+    ) => {
       if (!token || !masterKey) throw new Error('Vault is locked.');
       const { encryptedData, iv } = await encryptJson(masterKey, secret);
       const saved = await api.createVaultItem(
         token,
-        { encryptedData, iv, category, isRestricted },
+        { encryptedData, iv, category, isRestricted, folderId },
         vault2faToken
       );
       const decrypted: DecryptedVaultItem = {
         id: saved.id,
         category: saved.category,
+        folderId: saved.folderId ?? null,
         secret,
         isRestricted: Boolean(saved.isRestricted),
         itemTotpEnabled: Boolean(saved.itemTotpEnabled),
@@ -452,7 +541,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       id: string,
       category: VaultCategory,
       secret: VaultItemSecret,
-      isRestricted?: boolean
+      isRestricted?: boolean,
+      folderId?: string | null
     ) => {
       if (!token || !masterKey) throw new Error('Vault is locked.');
       // Always encrypt with a fresh random 12-byte IV on every update
@@ -460,12 +550,13 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       const saved = await api.updateVaultItem(
         token,
         id,
-        { encryptedData, iv, category, isRestricted },
+        { encryptedData, iv, category, isRestricted, folderId: folderId ?? '' },
         vault2faToken
       );
       const decrypted: DecryptedVaultItem = {
         id: saved.id,
         category: saved.category,
+        folderId: saved.folderId ?? null,
         secret,
         isRestricted: Boolean(saved.isRestricted),
         itemTotpEnabled: Boolean(saved.itemTotpEnabled),
@@ -477,6 +568,138 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       return decrypted;
     },
     [token, masterKey, vault2faToken]
+  );
+
+  const importItems = React.useCallback(
+    async (
+      entries: Array<{ category: VaultCategory; secret: VaultItemSecret; folderId?: string | null }>
+    ) => {
+      if (!token || !masterKey) throw new Error('Vault is locked.');
+      const payload = await Promise.all(
+        entries.map(async (entry) => {
+          const { encryptedData, iv } = await encryptJson(masterKey, entry.secret);
+          return {
+            encryptedData,
+            iv,
+            category: entry.category,
+            folderId: entry.folderId ?? null,
+          };
+        })
+      );
+      let importedTotal = 0;
+      // Chunk into batches of 500 matching backend limit
+      for (let i = 0; i < payload.length; i += 500) {
+        const slice = payload.slice(i, i + 500);
+        const res = await api.batchImportVaultItems(token, slice, vault2faToken);
+        importedTotal += res.importedCount;
+      }
+      await refreshItemsWithKey(masterKey, token, vault2faToken);
+      return importedTotal;
+    },
+    [token, masterKey, vault2faToken, refreshItemsWithKey]
+  );
+
+  const createFolder = React.useCallback(
+    async (name: string, parentId: string | null = null, isShared = false) => {
+      if (!token || !masterKey) throw new Error('Vault is locked.');
+      const { encryptedData, iv } = await encryptJson(masterKey, { name: name.trim() });
+      const saved = await api.createFolder(
+        token,
+        { encryptedName: encryptedData, iv, parentId, isShared },
+        vault2faToken
+      );
+      const decrypted: DecryptedFolder = {
+        id: saved.id,
+        parentId: saved.parentId ?? null,
+        name: name.trim(),
+        isShared: Boolean(saved.isShared),
+        members: saved.members ?? [],
+        createdAt: saved.createdAt,
+        updatedAt: saved.updatedAt,
+      };
+      setFolders((prev) => [...prev, decrypted]);
+      return decrypted;
+    },
+    [token, masterKey, vault2faToken]
+  );
+
+  const updateFolder = React.useCallback(
+    async (id: string, name: string, parentId: string | null = null, isShared?: boolean) => {
+      if (!token || !masterKey) throw new Error('Vault is locked.');
+      const { encryptedData, iv } = await encryptJson(masterKey, { name: name.trim() });
+      const saved = await api.updateFolder(
+        token,
+        id,
+        { encryptedName: encryptedData, iv, parentId, isShared },
+        vault2faToken
+      );
+      const decrypted: DecryptedFolder = {
+        id: saved.id,
+        parentId: saved.parentId ?? null,
+        name: name.trim(),
+        isShared: Boolean(saved.isShared),
+        members: saved.members ?? [],
+        createdAt: saved.createdAt,
+        updatedAt: saved.updatedAt,
+      };
+      setFolders((prev) => prev.map((f) => (f.id === id ? decrypted : f)));
+      return decrypted;
+    },
+    [token, masterKey, vault2faToken]
+  );
+
+  const deleteFolder = React.useCallback(
+    async (id: string) => {
+      if (!token || !masterKey) throw new Error('Vault is locked.');
+      await api.deleteFolder(token, id, vault2faToken);
+      await refreshItemsWithKey(masterKey, token, vault2faToken);
+    },
+    [token, masterKey, vault2faToken, refreshItemsWithKey]
+  );
+
+  const addFolderMember = React.useCallback(
+    async (folderId: string, email: string, permission: FolderPermission) => {
+      if (!token || !masterKey) throw new Error('Vault is locked.');
+      const saved = await api.addFolderMember(
+        token,
+        folderId,
+        { email, permission },
+        vault2faToken
+      );
+      const existingName = folders.find((f) => f.id === folderId)?.name ?? 'Shared Folder';
+      const updated: DecryptedFolder = {
+        id: saved.id,
+        parentId: saved.parentId ?? null,
+        name: existingName,
+        isShared: Boolean(saved.isShared),
+        members: saved.members ?? [],
+        createdAt: saved.createdAt,
+        updatedAt: saved.updatedAt,
+      };
+      setFolders((prev) => prev.map((f) => (f.id === folderId ? updated : f)));
+      return updated;
+    },
+    [token, masterKey, vault2faToken, folders]
+  );
+
+  const removeFolderMember = React.useCallback(
+    async (folderId: string, memberId: string) => {
+      if (!token || !masterKey) throw new Error('Vault is locked.');
+      const saved = await api.removeFolderMember(token, folderId, memberId, vault2faToken);
+      const existingName = folders.find((f) => f.id === folderId)?.name ?? 'Shared Folder';
+      const updated: DecryptedFolder = {
+        id: saved.id,
+        parentId: saved.parentId ?? null,
+        name: existingName,
+        isShared: Boolean(saved.isShared),
+        members: saved.members ?? [],
+        createdAt: saved.createdAt,
+        updatedAt: saved.updatedAt,
+      };
+      setFolders((prev) => prev.map((f) => (f.id === folderId ? updated : f)));
+      return updated;
+    },
+    [token, masterKey, vault2faToken, folders]
   );
 
   const deleteItem = React.useCallback(
@@ -513,10 +736,23 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   }, [token, profile, vault2faToken]);
 
   const createShareLink = React.useCallback(
-    async (secret: VaultItemSecret, expiresInHours: number, maxViews: number) => {
+    async (
+      secret: VaultItemSecret,
+      expiresInHours: number,
+      maxViews: number,
+      options?: { allowReveal?: boolean; passcode?: string; autoWipeSeconds?: number }
+    ) => {
       if (!token) throw new Error('Sign in required.');
+      const allowReveal = Boolean(options?.allowReveal);
+      const passcode = options?.passcode?.trim() ?? '';
+      const autoWipeSeconds = options?.autoWipeSeconds ?? 300;
       const { key, fragmentKey } = await generateEphemeralShareKey();
-      const { encryptedData, iv } = await encryptJson(key, secret);
+      const { encryptedData, iv } = await encryptShareEnvelope(
+        key,
+        secret,
+        { allowReveal, autoWipeSeconds },
+        passcode || undefined
+      );
       const expiresAt = new Date(Date.now() + expiresInHours * 3_600_000).toISOString();
       const created = await api.createShare(token, {
         encryptedData,
@@ -531,6 +767,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         shareId: created.shareId,
         expiresAt: created.expiresAt,
         maxViews: created.maxViews,
+        passcodeProtected: Boolean(passcode),
+        allowReveal,
       };
     },
     [token]
@@ -544,6 +782,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         isUnlocked: masterKey !== null,
         vault2faToken,
         items,
+        folders,
         loadingItems,
         remainingLockSeconds,
         securityPrefs,
@@ -563,6 +802,12 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         createItem,
         updateItem,
         deleteItem,
+        importItems,
+        createFolder,
+        updateFolder,
+        deleteFolder,
+        addFolderMember,
+        removeFolderMember,
         exportEncryptedBackup,
         createShareLink,
       }}
