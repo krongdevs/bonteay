@@ -1,4 +1,32 @@
-export type VaultCategory = 'login' | 'card' | 'note';
+export type VaultCategory =
+  | 'login'
+  | 'card'
+  | 'note'
+  | 'contact'
+  | 'address'
+  | 'bank_account'
+  | 'file'
+  | 'photo'
+  | 'drivers_license'
+  | 'birth_certificate'
+  | 'database'
+  | 'server'
+  | 'health_insurance'
+  | 'membership'
+  | 'passport'
+  | 'identity_card'
+  | 'software_license'
+  | 'ssh_key'
+  | 'property_file'
+  | 'wifi';
+
+export interface EncryptedAttachment {
+  name: string;
+  mimeType: string;
+  size: number;
+  /** Base64-encoded file bytes (encrypted inside AES-256-GCM vault payload) */
+  dataBase64: string;
+}
 
 export interface VaultItemSecret {
   title: string;
@@ -6,6 +34,10 @@ export interface VaultItemSecret {
   password: string;
   url: string;
   notes: string;
+  /** Structured fields for all 20 record types (encrypted inside AES-256-GCM payload) */
+  fields?: Record<string, string>;
+  /** Optional encrypted file or photo attachment (max 1.5 MB raw) */
+  attachment?: EncryptedAttachment | null;
 }
 
 export interface EncryptedVaultItemDto {
