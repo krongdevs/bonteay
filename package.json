@@ -1,0 +1,11 @@
+{
+  "name": "angkorvault",
+  "private": true,
+  "description": "AngkorVault Zero-Knowledge Password Manager monorepo launcher",
+  "scripts": {
+    "dev": "./start.sh",
+    "start": "./start.sh",
+    "test:backend": "cd backend && mvn test",
+    "build:frontend": "cd frontend && npx tsc --noEmit && npm run build"
+  }
+}
