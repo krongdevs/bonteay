@@ -473,6 +473,59 @@ class AngkorVaultIntegrationTest {
     }
 
     @Test
+    void allTwentyRecordTypesAndLargeEncryptedAttachmentAreAccepted() throws Exception {
+        String ip = "198.51.100.88";
+        String token = objectMapper.readTree(mockMvc.perform(post("/api/v1/dev/token")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "types-" + UUID.randomUUID() + "@example.com",
+                                "roles", List.of("USER")))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("accessToken").asText();
+        mockMvc.perform(post("/api/v1/profile/init").with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kdfSalt", b64(16), "kdfIterations", 600_000,
+                                "kdfVerifier", b64(32), "kdfVerifierIv", b64(12)))))
+                .andExpect(status().isCreated());
+
+        List<String> allTypes = List.of(
+                "login", "card", "contact", "address", "bank_account",
+                "file", "photo", "drivers_license", "birth_certificate", "database",
+                "server", "health_insurance", "membership", "note", "passport",
+                "identity_card", "software_license", "ssh_key", "property_file", "wifi"
+        );
+
+        List<Map<String, Object>> batchItems = allTypes.stream()
+                .map(type -> Map.<String, Object>of(
+                        "encryptedData", b64(type.equals("file") || type.equals("photo") ? 150_000 : 64),
+                        "iv", b64(12),
+                        "category", type
+                ))
+                .toList();
+
+        mockMvc.perform(post("/api/v1/vault/batch")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("items", batchItems))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.importedCount").value(20));
+
+        // Unknown record type must still be rejected
+        mockMvc.perform(post("/api/v1/vault")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(64),
+                                "iv", b64(12),
+                                "category", "unsupported_type"
+                        ))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void dualLayer2faProtectsGlobalVaultAndRestrictedItemsIndependently() throws Exception {
         String token = mintToken("2fa-user-" + UUID.randomUUID() + "@example.com", List.of("USER"));
         initProfile(token);
