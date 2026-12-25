@@ -1,6 +1,13 @@
 server:
   port: ${SERVER_PORT:8081}
   forward-headers-strategy: framework
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    whitelabel:
+      enabled: false
+  max-http-request-header-size: 16KB
 
 spring:
   application:
@@ -46,8 +53,10 @@ angkorvault:
   security:
     dev-auth:
       enabled: false
+    trust-proxy-headers: ${TRUST_PROXY_HEADERS:false}
   rate-limit:
-    share-read-per-minute: ${SHARE_RATE_LIMIT_PER_MIN:60}
+    share-read-per-minute: ${SHARE_RATE_LIMIT_PER_MIN:30}
+    sensitive-write-per-minute: ${SENSITIVE_RATE_LIMIT_PER_MIN:20}
     default-per-minute: ${API_RATE_LIMIT_PER_MIN:120}
 
 logging:
