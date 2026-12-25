@@ -30,6 +30,9 @@ public class VaultItem {
     @Column(name = "category", length = 32, nullable = false)
     private String category = "login";
 
+    @Column(name = "folder_id", length = 36)
+    private String folderId;
+
     @Column(name = "is_restricted", nullable = false)
     private boolean isRestricted = false;
 
@@ -110,6 +113,14 @@ public class VaultItem {
 
     public void setCategory(String category) {
         this.category = category;
+    }
+
+    public String getFolderId() {
+        return folderId;
+    }
+
+    public void setFolderId(String folderId) {
+        this.folderId = folderId;
     }
 
     public boolean isRestricted() {
