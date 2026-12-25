@@ -111,6 +111,15 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     }
   }, [token, session?.sub, lockVault]);
 
+  // Clear Master Key and decrypted items immediately on page unload / bfcache exit
+  React.useEffect(() => {
+    const handlePageHide = () => {
+      lockVault();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [lockVault]);
+
   // Inactivity auto-lock tracker
   React.useEffect(() => {
     if (!masterKey) return;
