@@ -1,15 +1,38 @@
 package com.angkorvault.service;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.Base64;
+import java.util.regex.Pattern;
 
 @Component
 public final class CryptoPayloadValidator {
 
     private static final int GCM_IV_BYTES = 12;
     private static final int MIN_SALT_BYTES = 16;
+    private static final Pattern UUID_PATTERN = Pattern.compile(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    );
+
+    private static volatile boolean trustProxyHeaders = false;
+
+    public CryptoPayloadValidator(
+            @Value("${angkorvault.security.trust-proxy-headers:false}") boolean trustProxyHeaders
+    ) {
+        CryptoPayloadValidator.trustProxyHeaders = trustProxyHeaders;
+    }
+
+    public static boolean isTrustProxyHeaders() {
+        return trustProxyHeaders;
+    }
+
+    public void requireValidUuid(String id, String fieldName) {
+        if (id == null || !UUID_PATTERN.matcher(id.trim()).matches()) {
+            throw new com.angkorvault.exception.BadRequestException(fieldName + " must be a valid UUID");
+        }
+    }
 
     public byte[] requireValidBase64(String value, String fieldName) {
         if (value == null || value.isBlank()) {
@@ -50,11 +73,13 @@ public final class CryptoPayloadValidator {
         if (request == null) {
             return "unknown";
         }
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            String first = forwarded.split(",")[0].trim();
-            if (!first.isEmpty() && first.length() <= 64) {
-                return first;
+        if (trustProxyHeaders) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                String first = forwarded.split(",")[0].trim();
+                if (!first.isEmpty() && first.length() <= 64) {
+                    return first;
+                }
             }
         }
         String remote = request.getRemoteAddr();
