@@ -24,6 +24,43 @@ export function sanitizeExternalUrl(raw: string | undefined | null): string | nu
 }
 
 let activeClearTimer: number | null = null;
+let pendingClearSecret: { value: string; expiresAt: number; onCleared?: () => void } | null = null;
+let focusListenerAttached = false;
+
+async function tryClearClipboardNow(): Promise<boolean> {
+  if (!pendingClearSecret) return false;
+  const { value, onCleared } = pendingClearSecret;
+  try {
+    // Only call readText when permission is already granted (avoids permission popups in Chrome).
+    let canCompare = false;
+    if (navigator.permissions?.query) {
+      try {
+        const perm = await navigator.permissions.query({
+          name: 'clipboard-read' as PermissionName,
+        });
+        canCompare = perm.state === 'granted';
+      } catch {
+        canCompare = false;
+      }
+    }
+
+    if (canCompare) {
+      const current = await navigator.clipboard.readText();
+      if (current !== value) {
+        pendingClearSecret = null;
+        return false;
+      }
+    }
+
+    await navigator.clipboard.writeText('');
+    pendingClearSecret = null;
+    onCleared?.();
+    return true;
+  } catch {
+    // Document may be unfocused; retry when tab regains focus.
+    return false;
+  }
+}
 
 export async function copySecretWithAutoClear(
   value: string,
@@ -34,18 +71,24 @@ export async function copySecretWithAutoClear(
   if (activeClearTimer !== null) {
     window.clearTimeout(activeClearTimer);
   }
-  activeClearTimer = window.setTimeout(async () => {
-    activeClearTimer = null;
-    try {
-      // Only overwrite if clipboard still holds our copied secret
-      const current = await navigator.clipboard.readText();
-      if (current === value) {
-        await navigator.clipboard.writeText('');
-        onCleared?.();
+  pendingClearSecret = {
+    value,
+    expiresAt: Date.now() + clearAfterMs,
+    onCleared,
+  };
+
+  if (!focusListenerAttached && typeof window !== 'undefined') {
+    focusListenerAttached = true;
+    window.addEventListener('focus', () => {
+      if (pendingClearSecret && Date.now() >= pendingClearSecret.expiresAt) {
+        void tryClearClipboardNow();
       }
-    } catch {
-      // Some browsers restrict readText without focus/permission; fail silently rather than breaking UX.
-    }
+    });
+  }
+
+  activeClearTimer = window.setTimeout(() => {
+    activeClearTimer = null;
+    void tryClearClipboardNow();
   }, clearAfterMs);
 }
 
