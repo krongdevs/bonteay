@@ -3,9 +3,30 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, KeyRound, CreditCard, FileText, ShieldCheck, Save, Lock } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  Save,
+  Lock,
+  Upload,
+  Download,
+  Trash2,
+  ChevronDown,
+  Paperclip,
+} from 'lucide-react';
 import { useVault } from '@/lib/vault';
-import type { DecryptedVaultItem, VaultCategory } from '@/lib/types';
+import type { DecryptedVaultItem, EncryptedAttachment, VaultCategory, VaultItemSecret } from '@/lib/types';
+import {
+  MAX_ATTACHMENT_BYTES,
+  RECORD_TYPES,
+  downloadAttachment,
+  formatBytes,
+  getRecordTypeDef,
+  hydrateFieldsFromSecret,
+  readFileAsAttachment,
+  type RecordFieldDef,
+} from '@/lib/recordTypes';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label, Textarea } from '@/components/ui/input';
 import { Button, buttonClasses } from '@/components/ui/button';
@@ -16,12 +37,6 @@ import {
 } from '@/components/PasswordGeneratorPanel';
 import { cn } from '@/lib/utils';
 import { sanitizeExternalUrl } from '@/lib/security';
-
-const CATEGORIES: Array<{ value: VaultCategory; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { value: 'login', label: 'Login', icon: KeyRound },
-  { value: 'card', label: 'Card', icon: CreditCard },
-  { value: 'note', label: 'Secure Note', icon: FileText },
-];
 
 export function VaultItemForm({
   mode,
@@ -37,18 +52,107 @@ export function VaultItemForm({
   const { notify } = useToast();
 
   const [category, setCategory] = React.useState<VaultCategory>(initialItem?.category ?? 'login');
+  const [typeMenuOpen, setTypeMenuOpen] = React.useState(false);
+  const [typeSearch, setTypeSearch] = React.useState('');
+  const typeMenuRef = React.useRef<HTMLDivElement>(null);
+
+  const [title, setTitle] = React.useState(initialItem?.secret.title ?? '');
   const [folderId, setFolderId] = React.useState<string>(
     initialItem?.folderId ?? defaultFolderId ?? ''
   );
-  const [title, setTitle] = React.useState(initialItem?.secret.title ?? '');
-  const [url, setUrl] = React.useState(initialItem?.secret.url ?? '');
-  const [username, setUsername] = React.useState(initialItem?.secret.username ?? '');
-  const [password, setPassword] = React.useState(initialItem?.secret.password ?? '');
   const [notes, setNotes] = React.useState(initialItem?.secret.notes ?? '');
+  const [fields, setFields] = React.useState<Record<string, string>>(() =>
+    hydrateFieldsFromSecret(initialItem?.category ?? 'login', initialItem?.secret)
+  );
+  const [attachment, setAttachment] = React.useState<EncryptedAttachment | null>(
+    initialItem?.secret.attachment ?? null
+  );
+  const [revealedKeys, setRevealedKeys] = React.useState<Set<string>>(new Set());
   const [isRestricted, setIsRestricted] = React.useState(initialItem?.isRestricted ?? false);
-  const [showPassword, setShowPassword] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+
+  const activeDef = getRecordTypeDef(category);
+  const ActiveIcon = activeDef.icon;
+
+  // Close Record Type dropdown on click outside / Escape
+  React.useEffect(() => {
+    if (!typeMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (typeMenuRef.current && !typeMenuRef.current.contains(e.target as Node)) {
+        setTypeMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTypeMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [typeMenuOpen]);
+
+  const filteredTypes = React.useMemo(() => {
+    const q = typeSearch.trim().toLowerCase();
+    if (!q) return RECORD_TYPES;
+    return RECORD_TYPES.filter(
+      (rt) => rt.label.toLowerCase().includes(q) || rt.description.toLowerCase().includes(q)
+    );
+  }, [typeSearch]);
+
+  const setFieldValue = (key: string, value: string) => {
+    setFields((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const toggleRevealField = (key: string) => {
+    setRevealedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  // Preserve any populated fields from a previous record type when switching types
+  const currentFieldKeySet = React.useMemo(
+    () => new Set(activeDef.fields.map((f) => f.key)),
+    [activeDef]
+  );
+
+  const preservedExtraEntries = React.useMemo(
+    () =>
+      Object.entries(fields).filter(
+        ([k, v]) => !currentFieldKeySet.has(k) && v && v.trim().length > 0
+      ),
+    [fields, currentFieldKeySet]
+  );
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setError(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const encoded = await readFileAsAttachment(file);
+      setAttachment(encoded);
+      if (!title.trim()) {
+        setTitle(file.name.replace(/\.[^.]+$/, '') || file.name);
+      }
+      notify(`Loaded "${file.name}" (${formatBytes(file.size)}) for local encryption`, 'success');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to read file.');
+    }
+  };
+
+  const handleApplyGeneratedPassword = (generated: string) => {
+    const pwField =
+      activeDef.fields.find((f) => f.coreProp === 'password') ??
+      activeDef.fields.find((f) => f.kind === 'password');
+    const targetKey = pwField?.key ?? 'password';
+    setFieldValue(targetKey, generated);
+    setRevealedKeys((prev) => new Set(prev).add(targetKey));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,24 +161,55 @@ export function VaultItemForm({
       setError('Title is required.');
       return;
     }
-    const trimmedUrl = url.trim();
-    if (trimmedUrl && !sanitizeExternalUrl(trimmedUrl)) {
-      setError('Website URL must start with http:// or https://.');
-      return;
+
+    // Extract legacy core fields for backward-compatible search/health/table/extension support
+    let coreUsername = '';
+    let corePassword = '';
+    let coreUrl = '';
+    let coreNotes = notes;
+
+    for (const def of activeDef.fields) {
+      const val = (fields[def.key] ?? '').trim();
+      if (def.coreProp === 'username' && !coreUsername && val) coreUsername = val;
+      if (def.coreProp === 'password' && !corePassword && fields[def.key]) corePassword = fields[def.key];
+      if (def.coreProp === 'url' && !coreUrl && val) coreUrl = val;
+      if (def.coreProp === 'notes' && def.key === 'noteContent' && fields[def.key]) {
+        coreNotes = fields[def.key];
+      }
+    }
+
+    // Validate URL fields strictly when provided as http/https URLs
+    for (const def of activeDef.fields) {
+      if (def.kind === 'url') {
+        const val = (fields[def.key] ?? '').trim();
+        if (val && !sanitizeExternalUrl(val)) {
+          setError(`${def.label} must start with http:// or https://.`);
+          return;
+        }
+      }
+    }
+
+    // Clean empty fields to keep ciphertext compact
+    const cleanedFields: Record<string, string> = {};
+    for (const [k, v] of Object.entries(fields)) {
+      if (v && v.length > 0) cleanedFields[k] = v;
     }
 
     setSubmitting(true);
     try {
-      const secret = {
+      const secret: VaultItemSecret = {
         title: title.trim(),
-        url: url.trim(),
-        username: username.trim(),
-        password,
-        notes,
+        username: coreUsername,
+        password: corePassword,
+        url: coreUrl,
+        notes: coreNotes,
+        fields: cleanedFields,
+        attachment: attachment ?? undefined,
       };
+
       if (mode === 'create') {
         await createItem(category, secret, isRestricted, folderId || null);
-        notify('Encrypted item saved to vault', 'success');
+        notify(`Encrypted ${activeDef.label} saved to vault`, 'success');
       } else if (initialItem) {
         await updateItem(
           initialItem.id,
@@ -93,38 +228,225 @@ export function VaultItemForm({
     }
   };
 
+  const renderField = (def: RecordFieldDef) => {
+    const spanClass = def.colSpan === 2 ? 'sm:col-span-2' : undefined;
+    const val = fields[def.key] ?? '';
+    const isRevealed = revealedKeys.has(def.key);
+
+    if (def.kind === 'file') {
+      const isImage = attachment?.mimeType?.startsWith('image/');
+      return (
+        <div key={def.key} className={cn('space-y-2', spanClass)}>
+          <Label>{def.label}</Label>
+          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/25 px-4 py-6 text-center transition-colors hover:border-primary/60 hover:bg-muted/40">
+            <Upload className="h-5 w-5 text-primary" />
+            <div className="text-sm font-medium text-foreground">
+              {attachment ? `Replace "${attachment.name}"` : `Select ${category === 'photo' ? 'photo' : 'file'} to encrypt`}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              Max {formatBytes(MAX_ATTACHMENT_BYTES)} · Encrypted client-side with AES-256-GCM
+            </div>
+            <input
+              type="file"
+              accept={def.accept}
+              onChange={handleFileChange}
+              className="sr-only"
+            />
+          </label>
+          {attachment && (
+            <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2 text-xs">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span className="truncate font-medium text-foreground">{attachment.name}</span>
+                  <span className="text-muted-foreground">({formatBytes(attachment.size)})</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => downloadAttachment(attachment)}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Download</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setAttachment(null)}
+                    className="text-destructive hover:bg-destructive/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+              {isImage && (
+                <img
+                  src={`data:${attachment.mimeType};base64,${attachment.dataBase64}`}
+                  alt={attachment.name}
+                  className="max-h-56 rounded-md border border-border object-contain"
+                />
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (def.kind === 'textarea') {
+      return (
+        <div key={def.key} className={cn('space-y-1.5', spanClass)}>
+          <div className="flex items-center justify-between">
+            <Label htmlFor={`field-${def.key}`}>{def.label}</Label>
+            {def.sensitive && (
+              <button
+                type="button"
+                onClick={() => toggleRevealField(def.key)}
+                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                {isRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                <span>{isRevealed ? 'Hide' : 'Show'}</span>
+              </button>
+            )}
+          </div>
+          <Textarea
+            id={`field-${def.key}`}
+            placeholder={def.placeholder}
+            value={val}
+            onChange={(e) => setFieldValue(def.key, e.target.value)}
+            className={cn(
+              'min-h-[120px] font-mono text-xs',
+              def.sensitive && !isRevealed && val && 'blur-[3px] focus:blur-none'
+            )}
+          />
+        </div>
+      );
+    }
+
+    if (def.kind === 'password') {
+      return (
+        <div key={def.key} className={cn('space-y-1.5', spanClass)}>
+          <Label htmlFor={`field-${def.key}`}>{def.label}</Label>
+          <div className="relative">
+            <Input
+              id={`field-${def.key}`}
+              type={isRevealed ? 'text' : 'password'}
+              value={val}
+              onChange={(e) => setFieldValue(def.key, e.target.value)}
+              placeholder={def.placeholder}
+              className="pr-10 font-mono"
+              autoComplete="new-password"
+            />
+            <button
+              type="button"
+              onClick={() => toggleRevealField(def.key)}
+              aria-label={isRevealed ? `Hide ${def.label}` : `Show ${def.label}`}
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              {isRevealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          {def.coreProp === 'password' && activeDef.showPasswordGenerator && (
+            <PasswordStrengthMeter password={val} />
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div key={def.key} className={cn('space-y-1.5', spanClass)}>
+        <Label htmlFor={`field-${def.key}`}>{def.label}</Label>
+        <Input
+          id={`field-${def.key}`}
+          type={def.kind}
+          value={val}
+          onChange={(e) => setFieldValue(def.key, e.target.value)}
+          placeholder={def.placeholder}
+          autoComplete="off"
+        />
+      </div>
+    );
+  };
+
   return (
     <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-5 xl:grid-cols-3">
       <div className="space-y-5 xl:col-span-2">
         <Card>
           <CardHeader>
-            <CardTitle>Item Details</CardTitle>
+            <CardTitle>Record Details</CardTitle>
             <CardDescription>
-              All fields below are encrypted locally with AES-256-GCM before leaving your browser.
-              Only the category metadata is sent in plaintext.
+              All fields and attachments below are encrypted locally with AES-256-GCM before leaving
+              your browser. Changing a record type preserves any existing fields at the bottom.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label>Category</Label>
-              <div className="grid grid-cols-3 gap-2">
-                {CATEGORIES.map(({ value, label, icon: Icon }) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setCategory(value)}
-                    className={cn(
-                      'flex cursor-pointer items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors',
-                      category === value
-                        ? 'border-primary bg-primary/12 text-primary'
-                        : 'border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground'
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
+            {/* Searchable 20-Type Record Type Selector */}
+            <div ref={typeMenuRef} className="relative space-y-1.5">
+              <Label>Record Type</Label>
+              <button
+                type="button"
+                onClick={() => setTypeMenuOpen((v) => !v)}
+                className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <ActiveIcon className={cn('h-4 w-4 shrink-0', activeDef.colorClass)} />
+                  <span className="truncate font-medium">{activeDef.label}</span>
+                  <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+                    — {activeDef.description}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={cn(
+                    'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
+                    typeMenuOpen && 'rotate-180'
+                  )}
+                />
+              </button>
+
+              {typeMenuOpen && (
+                <div className="absolute left-0 z-40 mt-1 w-full rounded-lg border border-border bg-card p-2 shadow-xl">
+                  <Input
+                    value={typeSearch}
+                    onChange={(e) => setTypeSearch(e.target.value)}
+                    placeholder="Filter 20 record types..."
+                    className="mb-2 h-8"
+                    autoFocus
+                  />
+                  <div className="grid max-h-72 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
+                    {filteredTypes.map((rt) => {
+                      const Icon = rt.icon;
+                      const selected = rt.id === category;
+                      return (
+                        <button
+                          key={rt.id}
+                          type="button"
+                          onClick={() => {
+                            setCategory(rt.id);
+                            setTypeMenuOpen(false);
+                            setTypeSearch('');
+                          }}
+                          className={cn(
+                            'flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors',
+                            selected
+                              ? 'bg-primary/12 text-primary font-medium'
+                              : 'text-foreground hover:bg-muted'
+                          )}
+                        >
+                          <Icon className={cn('h-4 w-4 shrink-0', rt.colorClass)} />
+                          <div className="min-w-0">
+                            <div className="truncate text-sm leading-tight">{rt.label}</div>
+                            <div className="truncate text-[11px] text-muted-foreground">
+                              {rt.description}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -132,61 +454,14 @@ export function VaultItemForm({
                 <Label htmlFor="item-title">Title *</Label>
                 <Input
                   id="item-title"
-                  placeholder="e.g., GitHub Production, AWS Console, Corporate Visa"
+                  placeholder={`e.g., ${activeDef.label} name`}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   required
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="item-username">Username / Email / Cardholder</Label>
-                <Input
-                  id="item-username"
-                  placeholder="name@company.com"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="item-url">Website URL</Label>
-                <Input
-                  id="item-url"
-                  type="url"
-                  placeholder="https://example.com"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="item-password">
-                  {category === 'card' ? 'Card Number / Secret' : 'Password / Secret'}
-                </Label>
-                <div className="relative">
-                  <Input
-                    id="item-password"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter or generate a strong secret"
-                    className="pr-10 font-mono"
-                    autoComplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Hide secret' : 'Show secret'}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-                <PasswordStrengthMeter password={password} />
-              </div>
+              {activeDef.fields.map(renderField)}
 
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="item-folder">Folder (Optional)</Label>
@@ -206,15 +481,53 @@ export function VaultItemForm({
                 </select>
               </div>
 
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="item-notes">Notes (Encrypted)</Label>
-                <Textarea
-                  id="item-notes"
-                  placeholder="Recovery codes, CVV, security questions, or internal instructions..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </div>
+              {category !== 'note' && (
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="item-notes">Notes (Encrypted)</Label>
+                  <Textarea
+                    id="item-notes"
+                    placeholder="Additional details, recovery codes, or instructions..."
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {/* Preserved fields when switching from another Record Type */}
+              {preservedExtraEntries.length > 0 && (
+                <div className="space-y-3 rounded-md border border-amber-200 bg-amber-50/50 p-3.5 sm:col-span-2 dark:border-amber-800/60 dark:bg-amber-950/20">
+                  <div className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                    Additional Fields (Preserved from previous record type)
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {preservedExtraEntries.map(([k, v]) => (
+                      <div key={k} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label className="font-mono text-xs">{k}</Label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFields((prev) => {
+                                const next = { ...prev };
+                                delete next[k];
+                                return next;
+                              });
+                            }}
+                            className="text-[11px] text-destructive hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        <Input
+                          value={v}
+                          onChange={(e) => setFieldValue(k, e.target.value)}
+                          className="font-mono text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="sm:col-span-2">
                 <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-muted/25 p-3">
@@ -266,31 +579,29 @@ export function VaultItemForm({
       </div>
 
       <div className="space-y-5">
-        <Card>
-          <CardHeader>
-            <CardTitle>Password Generator</CardTitle>
-            <CardDescription>
-              Uses native CSPRNG (<code>crypto.getRandomValues</code>) with zero modulo bias.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PasswordGeneratorPanel
-              onApply={(val) => {
-                setPassword(val);
-                setShowPassword(true);
-              }}
-            />
-          </CardContent>
-        </Card>
+        {activeDef.showPasswordGenerator && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Password Generator</CardTitle>
+              <CardDescription>
+                Uses native CSPRNG (<code>crypto.getRandomValues</code>) with zero modulo bias.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PasswordGeneratorPanel onApply={handleApplyGeneratedPassword} />
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardContent className="pt-5">
             <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <p className="leading-relaxed">
-                Every create or update generates a brand-new random{' '}
-                <strong className="text-foreground">12-byte IV</strong> for AES-256-GCM. The server
-                only receives opaque Base64 ciphertext.
+                Supports all <strong>20 zero-knowledge record types</strong> including encrypted{' '}
+                <strong>File Attachments</strong> &amp; <strong>Photos</strong> (up to 1.5 MB).
+                Every save generates a fresh random{' '}
+                <strong className="text-foreground">12-byte IV</strong> for AES-256-GCM.
               </p>
             </div>
           </CardContent>
