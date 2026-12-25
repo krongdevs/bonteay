@@ -68,6 +68,13 @@ import { useAuth } from '@/lib/auth';
 import { useVault } from '@/lib/vault';
 import { computeVaultHealth, generatePassword } from '@/lib/crypto';
 import {
+  RECORD_TYPES,
+  downloadAttachment,
+  formatBytes,
+  getPrimarySummary,
+  getRecordTypeDef,
+} from '@/lib/recordTypes';
+import {
   CLIPBOARD_CLEAR_MS,
   SECRET_REMASK_MS,
   copySecretWithAutoClear,
@@ -80,26 +87,12 @@ type HealthFilter = 'all' | 'weak' | 'reused' | 'restricted';
 const PAGE_SIZE = 10;
 
 function CategoryBadge({ category }: { category: VaultCategory }) {
-  if (category === 'card') {
-    return (
-      <Badge variant="secondary">
-        <CreditCard className="h-3 w-3" />
-        Card
-      </Badge>
-    );
-  }
-  if (category === 'note') {
-    return (
-      <Badge variant="outline">
-        <FileText className="h-3 w-3" />
-        Note
-      </Badge>
-    );
-  }
+  const def = getRecordTypeDef(category);
+  const Icon = def.icon;
   return (
-    <Badge variant="default">
-      <KeyRound className="h-3 w-3" />
-      Login
+    <Badge variant="outline">
+      <Icon className={`h-3 w-3 ${def.colorClass}`} />
+      <span>{def.label}</span>
     </Badge>
   );
 }
@@ -215,11 +208,18 @@ export default function VaultDashboardPage() {
       if (healthFilter === 'reused' && !health.reusedIds.has(item.id)) return false;
       if (healthFilter === 'restricted' && !item.isRestricted) return false;
       if (!q) return true;
+      const fieldsText = item.secret.fields
+        ? Object.values(item.secret.fields).join(' ').toLowerCase()
+        : '';
+      const attachmentText = item.secret.attachment?.name.toLowerCase() ?? '';
       return (
         item.secret.title.toLowerCase().includes(q) ||
         item.secret.username.toLowerCase().includes(q) ||
         item.secret.url.toLowerCase().includes(q) ||
-        item.secret.notes.toLowerCase().includes(q)
+        item.secret.notes.toLowerCase().includes(q) ||
+        fieldsText.includes(q) ||
+        attachmentText.includes(q) ||
+        getRecordTypeDef(item.category).label.toLowerCase().includes(q)
       );
     });
   }, [items, query, selectedFolder, categoryFilter, healthFilter, health]);
@@ -396,6 +396,11 @@ export default function VaultDashboardPage() {
   const handleStepUpSuccess = async (verifiedItem: DecryptedVaultItem, action: SensitiveActionType) => {
     setStepUpState(null);
     if (action === 'reveal') {
+      if (verifiedItem.secret.attachment) {
+        downloadAttachment(verifiedItem.secret.attachment);
+        notify(`Verified & downloaded "${verifiedItem.secret.attachment.name}"`, 'success');
+        return;
+      }
       revealSecretNow(verifiedItem.id);
       notify(`"${verifiedItem.secret.title}" verified & revealed (auto-hides in 15s)`, 'success');
     } else if (action === 'copy') {
@@ -915,9 +920,22 @@ export default function VaultDashboardPage() {
                   variant={categoryFilter === cat ? 'default' : 'outline'}
                   onClick={() => setCategoryFilter(cat)}
                 >
-                  {cat === 'all' ? 'All' : cat.charAt(0).toUpperCase() + cat.slice(1)}
+                  {cat === 'all' ? 'All' : getRecordTypeDef(cat).label}
                 </Button>
               ))}
+              <select
+                aria-label="Filter by record type"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value as VaultCategory | 'all')}
+                className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="all">All 20 Record Types...</option>
+                {RECORD_TYPES.map((rt) => (
+                  <option key={rt.id} value={rt.id}>
+                    {rt.label}
+                  </option>
+                ))}
+              </select>
               {healthFilter !== 'all' && (
                 <Button
                   size="sm"
@@ -1013,24 +1031,29 @@ export default function VaultDashboardPage() {
                         <CategoryBadge category={item.category} />
                       </TableCell>
                       <TableCell>
-                        {isLockedRestricted ? (
-                          <span className="font-mono text-xs text-muted-foreground">••••••</span>
-                        ) : item.secret.username ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm text-foreground">{item.secret.username}</span>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              onClick={() => handleCopy(item.secret.username, 'Username')}
-                              title="Copy username"
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
+                        {(() => {
+                          if (isLockedRestricted) {
+                            return <span className="font-mono text-xs text-muted-foreground">••••••</span>;
+                          }
+                          const summary = getPrimarySummary(item.category, item.secret);
+                          if (!summary) return <span className="text-muted-foreground">—</span>;
+                          return (
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-sm text-foreground">{summary}</span>
+                              {item.secret.username && !item.secret.attachment && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 shrink-0"
+                                  onClick={() => handleCopy(item.secret.username, 'Username')}
+                                  title="Copy username"
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </TableCell>
                       <TableCell>
                         {isLockedRestricted ? (
@@ -1043,6 +1066,21 @@ export default function VaultDashboardPage() {
                             <span>
                               {item.itemTotpEnabled ? 'Unlock w/ Item 2FA' : 'Unlock'}
                             </span>
+                          </Button>
+                        ) : item.secret.attachment ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              if (needsStepUpForSecret(item)) {
+                                setStepUpState({ item, action: 'reveal' });
+                                return;
+                              }
+                              downloadAttachment(item.secret.attachment!);
+                              notify(`Decrypted & downloaded "${item.secret.attachment!.name}"`, 'success');
+                            }}
+                          >
+                            <span>Download ({formatBytes(item.secret.attachment.size)})</span>
                           </Button>
                         ) : item.secret.password ? (
                           <div className="flex items-center gap-1.5">
