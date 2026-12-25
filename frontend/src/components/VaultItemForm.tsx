@@ -15,6 +15,7 @@ import {
   PasswordStrengthMeter,
 } from '@/components/PasswordGeneratorPanel';
 import { cn } from '@/lib/utils';
+import { sanitizeExternalUrl } from '@/lib/security';
 
 const CATEGORIES: Array<{ value: VaultCategory; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { value: 'login', label: 'Login', icon: KeyRound },
@@ -48,6 +49,11 @@ export function VaultItemForm({
     setError(null);
     if (!title.trim()) {
       setError('Title is required.');
+      return;
+    }
+    const trimmedUrl = url.trim();
+    if (trimmedUrl && !sanitizeExternalUrl(trimmedUrl)) {
+      setError('Website URL must start with http:// or https://.');
       return;
     }
 

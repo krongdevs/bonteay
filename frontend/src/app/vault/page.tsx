@@ -46,6 +46,12 @@ import {
 import { useToast } from '@/components/ui/toast';
 import { useVault } from '@/lib/vault';
 import { computeVaultHealth } from '@/lib/crypto';
+import {
+  CLIPBOARD_CLEAR_MS,
+  SECRET_REMASK_MS,
+  copySecretWithAutoClear,
+  sanitizeExternalUrl,
+} from '@/lib/security';
 import type { DecryptedVaultItem, VaultCategory } from '@/lib/types';
 import { formatDateTime } from '@/lib/utils';
 
@@ -126,19 +132,56 @@ export default function VaultDashboardPage() {
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, page]);
 
+  const revealTimersRef = React.useRef<Map<string, number>>(new Map());
+
+  React.useEffect(() => {
+    const timers = revealTimersRef.current;
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
+
   const toggleReveal = (id: string) => {
     setRevealedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const existingTimer = revealTimersRef.current.get(id);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+        revealTimersRef.current.delete(id);
+      }
+
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+        // Auto-re-mask revealed secrets so passwords don't remain exposed on screen
+        const timerId = window.setTimeout(() => {
+          setRevealedIds((curr) => {
+            if (!curr.has(id)) return curr;
+            const updated = new Set(curr);
+            updated.delete(id);
+            return updated;
+          });
+          revealTimersRef.current.delete(id);
+        }, SECRET_REMASK_MS);
+        revealTimersRef.current.set(id, timerId);
+      }
       return next;
     });
   };
 
-  const handleCopy = async (value: string, label: string) => {
+  const handleCopy = async (value: string, label: string, sensitive = false) => {
     if (!value) return;
-    await navigator.clipboard.writeText(value);
-    notify(`${label} copied to clipboard`, 'success');
+    if (sensitive) {
+      await copySecretWithAutoClear(value, CLIPBOARD_CLEAR_MS, () => {
+        notify(`${label} cleared from clipboard`, 'default');
+      });
+      notify(`${label} copied (auto-clears in 30s)`, 'success');
+    } else {
+      await navigator.clipboard.writeText(value);
+      notify(`${label} copied to clipboard`, 'success');
+    }
   };
 
   const confirmDelete = async () => {
@@ -334,17 +377,21 @@ export default function VaultDashboardPage() {
                               <Badge variant="destructive">Decrypt Error</Badge>
                             )}
                           </div>
-                          {item.secret.url && (
-                            <a
-                              href={item.secret.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
-                            >
-                              <span className="truncate">{item.secret.url}</span>
-                              <ExternalLink className="h-3 w-3 shrink-0" />
-                            </a>
-                          )}
+                          {(() => {
+                            const safeUrl = sanitizeExternalUrl(item.secret.url);
+                            if (!safeUrl) return null;
+                            return (
+                              <a
+                                href={safeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary"
+                              >
+                                <span className="truncate">{safeUrl}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0" />
+                              </a>
+                            );
+                          })()}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -391,8 +438,8 @@ export default function VaultDashboardPage() {
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7"
-                              onClick={() => handleCopy(item.secret.password, 'Password')}
-                              title="Copy secret"
+                              onClick={() => handleCopy(item.secret.password, 'Password', true)}
+                              title="Copy secret (auto-clears in 30s)"
                             >
                               <Copy className="h-3.5 w-3.5" />
                             </Button>

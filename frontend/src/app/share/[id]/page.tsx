@@ -6,6 +6,12 @@ import { useParams } from 'next/navigation';
 import { ShieldCheck, AlertTriangle, Eye, EyeOff, Copy, ExternalLink, Loader2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { decryptJson, importEphemeralShareKey } from '@/lib/crypto';
+import {
+  CLIPBOARD_CLEAR_MS,
+  SECRET_REMASK_MS,
+  copySecretWithAutoClear,
+  sanitizeExternalUrl,
+} from '@/lib/security';
 import type { VaultItemSecret } from '@/lib/types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button, buttonClasses } from '@/components/ui/button';
@@ -22,6 +28,12 @@ export default function PublicShareViewerPage() {
   const [remainingViews, setRemainingViews] = React.useState<number>(0);
   const [showPassword, setShowPassword] = React.useState(false);
   const consumedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!showPassword) return;
+    const timer = window.setTimeout(() => setShowPassword(false), SECRET_REMASK_MS);
+    return () => window.clearTimeout(timer);
+  }, [showPassword]);
 
   React.useEffect(() => {
     // Prevent double-consuming a one-time link under React StrictMode remounts
@@ -61,9 +73,16 @@ export default function PublicShareViewerPage() {
     })();
   }, [params.id]);
 
-  const handleCopy = async (val: string, label: string) => {
-    await navigator.clipboard.writeText(val);
-    notify(`${label} copied`, 'success');
+  const handleCopy = async (val: string, label: string, sensitive = false) => {
+    if (sensitive) {
+      await copySecretWithAutoClear(val, CLIPBOARD_CLEAR_MS, () => {
+        notify(`${label} cleared from clipboard`, 'default');
+      });
+      notify(`${label} copied (auto-clears in 30s)`, 'success');
+    } else {
+      await navigator.clipboard.writeText(val);
+      notify(`${label} copied`, 'success');
+    }
   };
 
   return (
@@ -121,20 +140,24 @@ export default function PublicShareViewerPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {secret.url && (
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Website URL</div>
-                  <a
-                    href={secret.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
-                  >
-                    <span>{secret.url}</span>
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                </div>
-              )}
+              {(() => {
+                const safeUrl = sanitizeExternalUrl(secret.url);
+                if (!safeUrl) return null;
+                return (
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-muted-foreground">Website URL</div>
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
+                    >
+                      <span>{safeUrl}</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                );
+              })()}
 
               {secret.username && (
                 <div className="space-y-1">
@@ -176,7 +199,8 @@ export default function PublicShareViewerPage() {
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7"
-                      onClick={() => handleCopy(secret.password, 'Secret')}
+                      onClick={() => handleCopy(secret.password, 'Secret', true)}
+                      title="Copy secret (auto-clears in 30s)"
                     >
                       <Copy className="h-3.5 w-3.5" />
                     </Button>
