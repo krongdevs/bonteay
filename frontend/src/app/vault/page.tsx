@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Plus,
   Search,
@@ -48,6 +49,7 @@ import {
 } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { TotpSetupDialog } from '@/components/TotpSetupModal';
+import { StepUp2faDialog, type SensitiveActionType } from '@/components/StepUp2faDialog';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useVault } from '@/lib/vault';
@@ -90,6 +92,7 @@ function CategoryBadge({ category }: { category: VaultCategory }) {
 }
 
 export default function VaultDashboardPage() {
+  const router = useRouter();
   const { session } = useAuth();
   const token = session?.accessToken ?? null;
   const {
@@ -101,7 +104,6 @@ export default function VaultDashboardPage() {
     isItemUnlocked,
     markItemUnlocked,
     patchItemFlags,
-    verifyMasterPassword,
     refreshItems,
     deleteItem,
     createShareLink,
@@ -126,11 +128,11 @@ export default function VaultDashboardPage() {
   const [generatedShareUrl, setGeneratedShareUrl] = React.useState<string | null>(null);
   const [copiedShare, setCopiedShare] = React.useState(false);
 
-  // Restricted Item Unlock dialog
-  const [unlockTarget, setUnlockTarget] = React.useState<DecryptedVaultItem | null>(null);
-  const [unlockSecretInput, setUnlockSecretInput] = React.useState('');
-  const [unlockBusy, setUnlockBusy] = React.useState(false);
-  const [unlockError, setUnlockError] = React.useState<string | null>(null);
+  // Step-Up 2FA Gate dialog (protects revealing, copying, sharing, editing, and unlocking secrets)
+  const [stepUpState, setStepUpState] = React.useState<{
+    item: DecryptedVaultItem;
+    action: SensitiveActionType;
+  } | null>(null);
 
   // Per-Item Restriction & Dedicated 2FA Management dialog
   const [securityTarget, setSecurityTarget] = React.useState<DecryptedVaultItem | null>(null);
@@ -199,7 +201,34 @@ export default function VaultDashboardPage() {
     };
   }, []);
 
-  const toggleReveal = (id: string) => {
+  // Check whether an item requires step-up 2FA before exposing its secret
+  const needsStepUpForSecret = React.useCallback(
+    (item: DecryptedVaultItem) => {
+      if (isItemUnlocked(item.id)) return false;
+      return Boolean(item.isRestricted || item.itemTotpEnabled || profile?.totpEnabled);
+    },
+    [isItemUnlocked, profile?.totpEnabled]
+  );
+
+  // Auto-re-mask revealed secrets whenever a 60s unlock grant expires
+  React.useEffect(() => {
+    setRevealedIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        const item = items.find((it) => it.id === id);
+        if (item && !needsStepUpForSecret(item)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [items, needsStepUpForSecret]);
+
+  const revealSecretNow = (id: string) => {
     setRevealedIds((prev) => {
       const next = new Set(prev);
       const existingTimer = revealTimersRef.current.get(id);
@@ -227,6 +256,18 @@ export default function VaultDashboardPage() {
     });
   };
 
+  const toggleReveal = (item: DecryptedVaultItem) => {
+    if (revealedIds.has(item.id)) {
+      revealSecretNow(item.id);
+      return;
+    }
+    if (needsStepUpForSecret(item)) {
+      setStepUpState({ item, action: 'reveal' });
+      return;
+    }
+    revealSecretNow(item.id);
+  };
+
   const handleCopy = async (value: string, label: string, sensitive = false) => {
     if (!value) return;
     if (sensitive) {
@@ -237,6 +278,38 @@ export default function VaultDashboardPage() {
     } else {
       await navigator.clipboard.writeText(value);
       notify(`${label} copied to clipboard`, 'success');
+    }
+  };
+
+  const handleCopySecret = (item: DecryptedVaultItem) => {
+    if (needsStepUpForSecret(item)) {
+      setStepUpState({ item, action: 'copy' });
+      return;
+    }
+    void handleCopy(item.secret.password, 'Password', true);
+  };
+
+  const handleEditClick = (item: DecryptedVaultItem) => {
+    if (needsStepUpForSecret(item)) {
+      setStepUpState({ item, action: 'edit' });
+      return;
+    }
+    router.push(`/vault/${item.id}/edit`);
+  };
+
+  const handleStepUpSuccess = async (verifiedItem: DecryptedVaultItem, action: SensitiveActionType) => {
+    setStepUpState(null);
+    if (action === 'reveal') {
+      revealSecretNow(verifiedItem.id);
+      notify(`"${verifiedItem.secret.title}" verified & revealed (auto-hides in 15s)`, 'success');
+    } else if (action === 'copy') {
+      await handleCopy(verifiedItem.secret.password, 'Password', true);
+    } else if (action === 'share') {
+      openShareDialogNow(verifiedItem);
+    } else if (action === 'edit') {
+      router.push(`/vault/${verifiedItem.id}/edit`);
+    } else {
+      notify(`"${verifiedItem.secret.title}" unlocked for 60 seconds`, 'success');
     }
   };
 
@@ -254,12 +327,20 @@ export default function VaultDashboardPage() {
     }
   };
 
-  const openShareDialog = (item: DecryptedVaultItem) => {
+  const openShareDialogNow = (item: DecryptedVaultItem) => {
     setShareTarget(item);
     setShareHours(24);
     setShareMaxViews(1);
     setGeneratedShareUrl(null);
     setCopiedShare(false);
+  };
+
+  const openShareDialog = (item: DecryptedVaultItem) => {
+    if (needsStepUpForSecret(item)) {
+      setStepUpState({ item, action: 'share' });
+      return;
+    }
+    openShareDialogNow(item);
   };
 
   const handleCreateShare = async (e: React.FormEvent) => {
@@ -287,43 +368,7 @@ export default function VaultDashboardPage() {
 
   // --- Restricted Item Unlock ---
   const openUnlockDialog = (item: DecryptedVaultItem) => {
-    setUnlockTarget(item);
-    setUnlockSecretInput('');
-    setUnlockError(null);
-  };
-
-  const handleUnlockRestrictedSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!unlockTarget || !token) return;
-    setUnlockBusy(true);
-    setUnlockError(null);
-    try {
-      if (unlockTarget.itemTotpEnabled) {
-        const res = await api.verifyItem2fa(
-          token,
-          unlockTarget.id,
-          unlockSecretInput.trim(),
-          vault2faToken
-        );
-        markItemUnlocked(unlockTarget.id, res.expiresAt);
-      } else if (profile?.totpEnabled) {
-        await api.verifyGlobal2fa(token, unlockSecretInput.trim());
-        markItemUnlocked(unlockTarget.id, new Date(Date.now() + 60_000).toISOString());
-      } else {
-        const ok = await verifyMasterPassword(unlockSecretInput);
-        if (!ok) {
-          throw new Error('Incorrect Master Password.');
-        }
-        markItemUnlocked(unlockTarget.id, new Date(Date.now() + 60_000).toISOString());
-      }
-      notify(`"${unlockTarget.secret.title}" unlocked for 60 seconds`, 'success');
-      setUnlockTarget(null);
-      setUnlockSecretInput('');
-    } catch (err) {
-      setUnlockError(err instanceof Error ? err.message : 'Verification failed.');
-    } finally {
-      setUnlockBusy(false);
-    }
+    setStepUpState({ item, action: 'unlock' });
   };
 
   // --- Per-Item Restriction & Dedicated 2FA Controls ---
@@ -715,8 +760,14 @@ export default function VaultDashboardPage() {
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7"
-                              onClick={() => toggleReveal(item.id)}
-                              title={revealed ? 'Hide secret' : 'Show secret'}
+                              onClick={() => toggleReveal(item)}
+                              title={
+                                revealed
+                                  ? 'Hide secret'
+                                  : needsStepUpForSecret(item)
+                                  ? 'Verify 2FA to reveal secret'
+                                  : 'Show secret'
+                              }
                             >
                               {revealed ? (
                                 <EyeOff className="h-3.5 w-3.5" />
@@ -728,8 +779,12 @@ export default function VaultDashboardPage() {
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7"
-                              onClick={() => handleCopy(item.secret.password, 'Password', true)}
-                              title="Copy secret (auto-clears in 30s)"
+                              onClick={() => handleCopySecret(item)}
+                              title={
+                                needsStepUpForSecret(item)
+                                  ? 'Verify 2FA to copy secret'
+                                  : 'Copy secret (auto-clears in 30s)'
+                              }
                             >
                               <Copy className="h-3.5 w-3.5" />
                             </Button>
@@ -770,28 +825,30 @@ export default function VaultDashboardPage() {
                           >
                             <Share2 className="h-4 w-4" />
                           </Button>
-                          {isLockedRestricted ? (
+                          {item.isRestricted && isLockedRestricted ? (
                             <Button
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8"
                               disabled
-                              title="Unlock item before editing"
+                              title="Unlock restricted item before editing"
                             >
                               <Edit3 className="h-4 w-4" />
                             </Button>
                           ) : (
-                            <Link
-                              href={`/vault/${item.id}/edit`}
-                              className={buttonClasses({
-                                variant: 'ghost',
-                                size: 'icon',
-                                className: 'h-8 w-8',
-                              })}
-                              title="Edit item"
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              onClick={() => handleEditClick(item)}
+                              title={
+                                needsStepUpForSecret(item)
+                                  ? 'Verify 2FA to edit item'
+                                  : 'Edit item'
+                              }
                             >
                               <Edit3 className="h-4 w-4" />
-                            </Link>
+                            </Button>
                           )}
                           <Button
                             variant="ghost"
@@ -818,81 +875,15 @@ export default function VaultDashboardPage() {
           />
         </TableCard>
 
-        {/* Unlock Restricted Item dialog */}
-        <Dialog
-          open={unlockTarget !== null}
-          onOpenChange={(open) => {
-            if (!open) {
-              setUnlockTarget(null);
-              setUnlockSecretInput('');
-              setUnlockError(null);
-            }
-          }}
-          title={`Unlock "${unlockTarget?.secret.title ?? ''}"`}
-          description={
-            unlockTarget?.itemTotpEnabled
-              ? `Enter the dedicated 6-digit 2FA code for ${unlockTarget.itemTotpLabel || 'this restricted item'}.`
-              : profile?.totpEnabled
-              ? 'This item is restricted. Enter your Global Vault 2FA code to unlock for 60 seconds.'
-              : 'This item is restricted. Re-enter your Master Password to unlock for 60 seconds.'
+        {/* Step-Up 2FA verification dialog */}
+        <StepUp2faDialog
+          item={stepUpState?.item ?? null}
+          action={stepUpState?.action ?? 'unlock'}
+          onClose={() => setStepUpState(null)}
+          onSuccess={(verifiedItem) =>
+            handleStepUpSuccess(verifiedItem, stepUpState?.action ?? 'unlock')
           }
-        >
-          <form onSubmit={handleUnlockRestrictedSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="unlock-restricted-input">
-                {unlockTarget?.itemTotpEnabled
-                  ? 'Dedicated Item 2FA Code'
-                  : profile?.totpEnabled
-                  ? 'Global Vault 2FA or Recovery Code'
-                  : 'Master Password'}
-              </Label>
-              <Input
-                id="unlock-restricted-input"
-                type={
-                  !unlockTarget?.itemTotpEnabled && !profile?.totpEnabled
-                    ? 'password'
-                    : 'text'
-                }
-                inputMode={unlockTarget?.itemTotpEnabled ? 'numeric' : undefined}
-                autoComplete={
-                  unlockTarget?.itemTotpEnabled || profile?.totpEnabled
-                    ? 'one-time-code'
-                    : 'current-password'
-                }
-                placeholder={
-                  unlockTarget?.itemTotpEnabled
-                    ? '123456'
-                    : profile?.totpEnabled
-                    ? '123456 or ABCD-EFGH'
-                    : 'Enter Master Password'
-                }
-                value={unlockSecretInput}
-                onChange={(e) => setUnlockSecretInput(e.target.value)}
-                className={
-                  unlockTarget?.itemTotpEnabled
-                    ? 'text-center font-mono text-lg tracking-[0.35em]'
-                    : 'font-mono'
-                }
-                autoFocus
-                required
-              />
-            </div>
-            {unlockError && (
-              <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200">
-                {unlockError}
-              </div>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setUnlockTarget(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={unlockBusy}>
-                <Unlock className="h-4 w-4" />
-                <span>{unlockBusy ? 'Verifying...' : 'Unlock for 60s'}</span>
-              </Button>
-            </div>
-          </form>
-        </Dialog>
+        />
 
         {/* Item Restriction & Dedicated 2FA Management dialog */}
         <Dialog
