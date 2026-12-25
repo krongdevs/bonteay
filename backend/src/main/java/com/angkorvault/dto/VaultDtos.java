@@ -16,7 +16,7 @@ public final class VaultDtos {
 
     public record SaveVaultItemRequest(
             @NotBlank(message = "encryptedData is required")
-            @Size(max = 131_072, message = "encryptedData exceeds maximum allowed size")
+            @Size(max = 3_145_728, message = "encryptedData exceeds maximum allowed size (3 MB)")
             String encryptedData,
 
             @NotBlank(message = "iv is required")
@@ -24,7 +24,10 @@ public final class VaultDtos {
             String iv,
 
             @NotBlank(message = "category is required")
-            @Pattern(regexp = "^(login|card|note)$", message = "category must be login, card, or note")
+            @Pattern(
+                    regexp = "^(login|card|note|contact|address|bank_account|file|photo|drivers_license|birth_certificate|database|server|health_insurance|membership|passport|identity_card|software_license|ssh_key|property_file|wifi)$",
+                    message = "category must be a supported record type"
+            )
             String category,
 
             Boolean isRestricted,

@@ -16,7 +16,7 @@ public final class ShareDtos {
 
     public record CreateShareRequest(
             @NotBlank(message = "encryptedData is required")
-            @Size(max = 131_072, message = "encryptedData exceeds maximum allowed size")
+            @Size(max = 3_145_728, message = "encryptedData exceeds maximum allowed size (3 MB)")
             String encryptedData,
 
             @NotBlank(message = "iv is required")
