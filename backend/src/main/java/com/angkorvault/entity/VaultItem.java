@@ -30,6 +30,24 @@ public class VaultItem {
     @Column(name = "category", length = 32, nullable = false)
     private String category = "login";
 
+    @Column(name = "is_restricted", nullable = false)
+    private boolean isRestricted = false;
+
+    @Column(name = "item_totp_enabled", nullable = false)
+    private boolean itemTotpEnabled = false;
+
+    @Column(name = "item_totp_secret_enc", columnDefinition = "TEXT")
+    private String itemTotpSecretEnc;
+
+    @Column(name = "item_totp_pending_secret_enc", columnDefinition = "TEXT")
+    private String itemTotpPendingSecretEnc;
+
+    @Column(name = "item_totp_label", length = 64)
+    private String itemTotpLabel;
+
+    @Column(name = "item_totp_last_step")
+    private Long itemTotpLastStep;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -92,6 +110,54 @@ public class VaultItem {
 
     public void setCategory(String category) {
         this.category = category;
+    }
+
+    public boolean isRestricted() {
+        return isRestricted;
+    }
+
+    public void setRestricted(boolean restricted) {
+        isRestricted = restricted;
+    }
+
+    public boolean isItemTotpEnabled() {
+        return itemTotpEnabled;
+    }
+
+    public void setItemTotpEnabled(boolean itemTotpEnabled) {
+        this.itemTotpEnabled = itemTotpEnabled;
+    }
+
+    public String getItemTotpSecretEnc() {
+        return itemTotpSecretEnc;
+    }
+
+    public void setItemTotpSecretEnc(String itemTotpSecretEnc) {
+        this.itemTotpSecretEnc = itemTotpSecretEnc;
+    }
+
+    public String getItemTotpPendingSecretEnc() {
+        return itemTotpPendingSecretEnc;
+    }
+
+    public void setItemTotpPendingSecretEnc(String itemTotpPendingSecretEnc) {
+        this.itemTotpPendingSecretEnc = itemTotpPendingSecretEnc;
+    }
+
+    public String getItemTotpLabel() {
+        return itemTotpLabel;
+    }
+
+    public void setItemTotpLabel(String itemTotpLabel) {
+        this.itemTotpLabel = itemTotpLabel;
+    }
+
+    public Long getItemTotpLastStep() {
+        return itemTotpLastStep;
+    }
+
+    public void setItemTotpLastStep(Long itemTotpLastStep) {
+        this.itemTotpLastStep = itemTotpLastStep;
     }
 
     public Instant getCreatedAt() {

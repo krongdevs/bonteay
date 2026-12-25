@@ -32,6 +32,21 @@ public class VaultProfile {
     @Column(name = "kdf_verifier_iv", length = 64)
     private String kdfVerifierIv;
 
+    @Column(name = "totp_enabled", nullable = false)
+    private boolean totpEnabled = false;
+
+    @Column(name = "totp_secret_enc", columnDefinition = "TEXT")
+    private String totpSecretEnc;
+
+    @Column(name = "totp_pending_secret_enc", columnDefinition = "TEXT")
+    private String totpPendingSecretEnc;
+
+    @Column(name = "totp_last_step")
+    private Long totpLastStep;
+
+    @Column(name = "recovery_codes_json", columnDefinition = "TEXT")
+    private String recoveryCodesJson;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -89,6 +104,46 @@ public class VaultProfile {
 
     public String getKdfVerifierIv() {
         return kdfVerifierIv;
+    }
+
+    public boolean isTotpEnabled() {
+        return totpEnabled;
+    }
+
+    public void setTotpEnabled(boolean totpEnabled) {
+        this.totpEnabled = totpEnabled;
+    }
+
+    public String getTotpSecretEnc() {
+        return totpSecretEnc;
+    }
+
+    public void setTotpSecretEnc(String totpSecretEnc) {
+        this.totpSecretEnc = totpSecretEnc;
+    }
+
+    public String getTotpPendingSecretEnc() {
+        return totpPendingSecretEnc;
+    }
+
+    public void setTotpPendingSecretEnc(String totpPendingSecretEnc) {
+        this.totpPendingSecretEnc = totpPendingSecretEnc;
+    }
+
+    public Long getTotpLastStep() {
+        return totpLastStep;
+    }
+
+    public void setTotpLastStep(Long totpLastStep) {
+        this.totpLastStep = totpLastStep;
+    }
+
+    public String getRecoveryCodesJson() {
+        return recoveryCodesJson;
+    }
+
+    public void setRecoveryCodesJson(String recoveryCodesJson) {
+        this.recoveryCodesJson = recoveryCodesJson;
     }
 
     public Instant getCreatedAt() {
