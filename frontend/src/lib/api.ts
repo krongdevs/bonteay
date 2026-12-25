@@ -6,20 +6,34 @@ import type {
   DevStatusDto,
   DevTokenResponseDto,
   EncryptedVaultItemDto,
+  ItemRestrictionDto,
+  ItemTotpEnableDto,
+  ItemTotpVerifyDto,
   PagedAuditResponseDto,
   ProfileResponseDto,
   ShareSummaryDto,
+  TotpEnableDto,
+  TotpSetupDto,
+  TotpStatusDto,
+  TotpVerifyDto,
   VaultCategory,
 } from '@/lib/types';
 
 export class ApiError extends Error {
   status: number;
+  code?: string;
   fieldErrors?: Record<string, string>;
 
-  constructor(status: number, message: string, fieldErrors?: Record<string, string>) {
+  constructor(
+    status: number,
+    message: string,
+    fieldErrors?: Record<string, string>,
+    code?: string
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
     this.fieldErrors = fieldErrors;
   }
 }
@@ -27,7 +41,8 @@ export class ApiError extends Error {
 async function request<T>(
   path: string,
   options: RequestInit = {},
-  token?: string | null
+  token?: string | null,
+  vault2faToken?: string | null
 ): Promise<T> {
   const headers = new Headers(options.headers);
   if (options.body && !headers.has('Content-Type')) {
@@ -35,6 +50,9 @@ async function request<T>(
   }
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
+  }
+  if (vault2faToken) {
+    headers.set('X-Vault-2FA-Token', vault2faToken);
   }
 
   const res = await fetch(`${APP_CONFIG.apiBaseUrl}${path}`, {
@@ -58,8 +76,17 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    const errObj = (data ?? {}) as { message?: string; fieldErrors?: Record<string, string> };
-    throw new ApiError(res.status, errObj.message ?? `Request failed (${res.status})`, errObj.fieldErrors);
+    const errObj = (data ?? {}) as {
+      error?: string;
+      message?: string;
+      fieldErrors?: Record<string, string>;
+    };
+    throw new ApiError(
+      res.status,
+      errObj.message ?? `Request failed (${res.status})`,
+      errObj.fieldErrors,
+      errObj.error
+    );
   }
 
   return data as T;
@@ -91,32 +118,145 @@ export const api = {
       token
     ),
 
-  listVaultItems: (token: string) =>
-    request<EncryptedVaultItemDto[]>('/api/v1/vault', {}, token),
+  listVaultItems: (token: string, vault2faToken?: string | null) =>
+    request<EncryptedVaultItemDto[]>('/api/v1/vault', {}, token, vault2faToken),
 
   createVaultItem: (
     token: string,
-    body: { encryptedData: string; iv: string; category: VaultCategory }
+    body: {
+      encryptedData: string;
+      iv: string;
+      category: VaultCategory;
+      isRestricted?: boolean;
+    },
+    vault2faToken?: string | null
   ) =>
     request<EncryptedVaultItemDto>(
       '/api/v1/vault',
       { method: 'POST', body: JSON.stringify(body) },
-      token
+      token,
+      vault2faToken
     ),
 
   updateVaultItem: (
     token: string,
     id: string,
-    body: { encryptedData: string; iv: string; category: VaultCategory }
+    body: {
+      encryptedData: string;
+      iv: string;
+      category: VaultCategory;
+      isRestricted?: boolean;
+    },
+    vault2faToken?: string | null
   ) =>
     request<EncryptedVaultItemDto>(
       `/api/v1/vault/${encodeURIComponent(id)}`,
       { method: 'PUT', body: JSON.stringify(body) },
+      token,
+      vault2faToken
+    ),
+
+  deleteVaultItem: (token: string, id: string, vault2faToken?: string | null) =>
+    request<void>(
+      `/api/v1/vault/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token,
+      vault2faToken
+    ),
+
+  // Global Vault 2FA
+  getGlobal2faStatus: (token: string) =>
+    request<TotpStatusDto>('/api/v1/security/2fa/status', {}, token),
+
+  setupGlobal2fa: (token: string) =>
+    request<TotpSetupDto>('/api/v1/security/2fa/setup', { method: 'POST' }, token),
+
+  enableGlobal2fa: (token: string, code: string) =>
+    request<TotpEnableDto>(
+      '/api/v1/security/2fa/enable',
+      { method: 'POST', body: JSON.stringify({ code }) },
       token
     ),
 
-  deleteVaultItem: (token: string, id: string) =>
-    request<void>(`/api/v1/vault/${encodeURIComponent(id)}`, { method: 'DELETE' }, token),
+  verifyGlobal2fa: (token: string, code: string) =>
+    request<TotpVerifyDto>(
+      '/api/v1/security/2fa/verify',
+      { method: 'POST', body: JSON.stringify({ code }) },
+      token
+    ),
+
+  disableGlobal2fa: (token: string, code: string) =>
+    request<TotpStatusDto>(
+      '/api/v1/security/2fa/disable',
+      { method: 'POST', body: JSON.stringify({ code }) },
+      token
+    ),
+
+  // Per-Item Restriction & Dedicated 2FA
+  updateItemRestriction: (
+    token: string,
+    id: string,
+    body: { restricted: boolean; code?: string },
+    vault2faToken?: string | null
+  ) =>
+    request<ItemRestrictionDto>(
+      `/api/v1/vault/${encodeURIComponent(id)}/restriction`,
+      { method: 'PUT', body: JSON.stringify(body) },
+      token,
+      vault2faToken
+    ),
+
+  setupItem2fa: (
+    token: string,
+    id: string,
+    label?: string,
+    vault2faToken?: string | null
+  ) =>
+    request<TotpSetupDto>(
+      `/api/v1/vault/${encodeURIComponent(id)}/totp/setup`,
+      { method: 'POST', body: JSON.stringify({ label }) },
+      token,
+      vault2faToken
+    ),
+
+  enableItem2fa: (
+    token: string,
+    id: string,
+    code: string,
+    vault2faToken?: string | null
+  ) =>
+    request<ItemTotpEnableDto>(
+      `/api/v1/vault/${encodeURIComponent(id)}/totp/enable`,
+      { method: 'POST', body: JSON.stringify({ code }) },
+      token,
+      vault2faToken
+    ),
+
+  verifyItem2fa: (
+    token: string,
+    id: string,
+    code: string,
+    vault2faToken?: string | null
+  ) =>
+    request<ItemTotpVerifyDto>(
+      `/api/v1/vault/${encodeURIComponent(id)}/totp/verify`,
+      { method: 'POST', body: JSON.stringify({ code }) },
+      token,
+      vault2faToken
+    ),
+
+  disableItem2fa: (
+    token: string,
+    id: string,
+    code: string,
+    vault2faToken?: string | null
+  ) =>
+    request<ItemRestrictionDto>(
+      `/api/v1/vault/${encodeURIComponent(id)}/totp/disable`,
+      { method: 'POST', body: JSON.stringify({ code }) },
+      token,
+      vault2faToken
+    ),
 
   createShare: (
     token: string,

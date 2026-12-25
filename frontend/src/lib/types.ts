@@ -13,6 +13,9 @@ export interface EncryptedVaultItemDto {
   encryptedData: string;
   iv: string;
   category: VaultCategory;
+  isRestricted: boolean;
+  itemTotpEnabled: boolean;
+  itemTotpLabel: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -21,6 +24,9 @@ export interface DecryptedVaultItem {
   id: string;
   category: VaultCategory;
   secret: VaultItemSecret;
+  isRestricted: boolean;
+  itemTotpEnabled: boolean;
+  itemTotpLabel: string | null;
   createdAt: string;
   updatedAt: string;
   decryptionError?: boolean;
@@ -34,8 +40,62 @@ export interface ProfileResponseDto {
   kdfVerifier: string | null;
   kdfVerifierIv: string | null;
   roles: string[];
+  totpEnabled: boolean;
+  recoveryCodesRemaining: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TotpStatusDto {
+  enabled: boolean;
+  recoveryCodesRemaining: number;
+  lockedOut: boolean;
+  lockoutSecondsRemaining: number;
+}
+
+export interface TotpSetupDto {
+  secret: string;
+  otpauthUri: string;
+  issuer: string;
+  account: string;
+}
+
+export interface TotpEnableDto {
+  enabled: boolean;
+  recoveryCodes: string[];
+  vault2faToken: string;
+  expiresAt: string;
+}
+
+export interface TotpVerifyDto {
+  verified: boolean;
+  usedRecoveryCode: boolean;
+  recoveryCodesRemaining: number;
+  vault2faToken: string;
+  expiresAt: string;
+}
+
+export interface ItemRestrictionDto {
+  itemId: string;
+  isRestricted: boolean;
+  itemTotpEnabled: boolean;
+  itemTotpLabel: string | null;
+}
+
+export interface ItemTotpEnableDto {
+  itemId: string;
+  isRestricted: boolean;
+  itemTotpEnabled: boolean;
+  itemTotpLabel: string | null;
+  itemToken: string;
+  expiresAt: string;
+}
+
+export interface ItemTotpVerifyDto {
+  itemId: string;
+  verified: boolean;
+  itemToken: string;
+  expiresAt: string;
 }
 
 export interface CreateShareResponseDto {
@@ -68,7 +128,16 @@ export type AuditAction =
   | 'DELETE_ITEM'
   | 'CREATE_SHARE'
   | 'CONSUME_SHARE'
-  | 'REVOKE_SHARE';
+  | 'REVOKE_SHARE'
+  | 'ENABLE_2FA'
+  | 'DISABLE_2FA'
+  | 'VERIFY_2FA'
+  | 'FAIL_2FA'
+  | 'USE_RECOVERY_CODE'
+  | 'RESTRICT_ITEM'
+  | 'ENABLE_ITEM_2FA'
+  | 'DISABLE_ITEM_2FA'
+  | 'UNLOCK_RESTRICTED_ITEM';
 
 export interface AuditLogDto {
   id: string;

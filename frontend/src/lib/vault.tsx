@@ -14,6 +14,12 @@ import {
   generateSalt,
   verifyMasterKey,
 } from '@/lib/crypto';
+import {
+  DEFAULT_SECURITY_PREFS,
+  loadSecurityPrefs,
+  saveSecurityPrefs,
+  type VaultSecurityPrefs,
+} from '@/lib/security';
 import type {
   DecryptedVaultItem,
   EncryptedVaultItemDto,
@@ -24,25 +30,51 @@ import type {
 
 type ProfileState = 'unknown' | 'loading' | 'uninitialized' | 'ready' | 'error';
 
+export class Vault2faRequiredError extends Error {
+  constructor(message = 'Global Vault 2FA code required.') {
+    super(message);
+    this.name = 'Vault2faRequiredError';
+  }
+}
+
 interface VaultContextValue {
   profile: ProfileResponseDto | null;
   profileState: ProfileState;
   isUnlocked: boolean;
+  vault2faToken: string | null;
   items: DecryptedVaultItem[];
   loadingItems: boolean;
   remainingLockSeconds: number;
+  securityPrefs: VaultSecurityPrefs;
+  updateSecurityPrefs: (next: Partial<VaultSecurityPrefs>) => void;
+  setVault2faToken: (token: string | null) => void;
+  unlockedRestrictedItems: Record<string, number>;
+  isItemUnlocked: (id: string) => boolean;
+  markItemUnlocked: (id: string, expiresAtIso: string) => void;
+  lockRestrictedItems: () => void;
+  patchItemFlags: (
+    id: string,
+    patch: Partial<Pick<DecryptedVaultItem, 'isRestricted' | 'itemTotpEnabled' | 'itemTotpLabel'>>
+  ) => void;
   refreshProfile: () => Promise<ProfileResponseDto | null>;
   initializeVault: (masterPassword: string) => Promise<void>;
-  unlockVault: (masterPassword: string) => Promise<void>;
+  unlockVault: (masterPassword: string, twoFactorCode?: string) => Promise<void>;
+  verifyMasterPassword: (masterPassword: string) => Promise<boolean>;
   lockVault: () => void;
   refreshItems: () => Promise<void>;
-  createItem: (category: VaultCategory, secret: VaultItemSecret) => Promise<DecryptedVaultItem>;
+  createItem: (
+    category: VaultCategory,
+    secret: VaultItemSecret,
+    isRestricted?: boolean
+  ) => Promise<DecryptedVaultItem>;
   updateItem: (
     id: string,
     category: VaultCategory,
-    secret: VaultItemSecret
+    secret: VaultItemSecret,
+    isRestricted?: boolean
   ) => Promise<DecryptedVaultItem>;
   deleteItem: (id: string) => Promise<void>;
+  exportEncryptedBackup: () => Promise<string>;
   createShareLink: (
     secret: VaultItemSecret,
     expiresInHours: number,
@@ -64,6 +96,9 @@ async function decryptAll(
           id: item.id,
           category: item.category,
           secret,
+          isRestricted: Boolean(item.isRestricted),
+          itemTotpEnabled: Boolean(item.itemTotpEnabled),
+          itemTotpLabel: item.itemTotpLabel ?? null,
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
         };
@@ -72,6 +107,9 @@ async function decryptAll(
           id: item.id,
           category: item.category,
           secret: { title: 'Unable to decrypt', username: '', password: '', url: '', notes: '' },
+          isRestricted: Boolean(item.isRestricted),
+          itemTotpEnabled: Boolean(item.itemTotpEnabled),
+          itemTotpLabel: item.itemTotpLabel ?? null,
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
           decryptionError: true,
@@ -87,17 +125,72 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   // Strictly IN-MEMORY ONLY — never persisted to localStorage, sessionStorage, cookies, or sent to any server.
   const [masterKey, setMasterKey] = React.useState<CryptoKey | null>(null);
+  const [vault2faToken, setVault2faToken] = React.useState<string | null>(null);
+  const [unlockedRestrictedItems, setUnlockedRestrictedItems] = React.useState<
+    Record<string, number>
+  >({});
   const [profile, setProfile] = React.useState<ProfileResponseDto | null>(null);
   const [profileState, setProfileState] = React.useState<ProfileState>('unknown');
   const [items, setItems] = React.useState<DecryptedVaultItem[]>([]);
   const [loadingItems, setLoadingItems] = React.useState(false);
 
-  const timeoutSeconds = APP_CONFIG.autoLockMinutes * 60;
+  const [securityPrefs, setSecurityPrefs] = React.useState<VaultSecurityPrefs>(
+    DEFAULT_SECURITY_PREFS
+  );
+
+  React.useEffect(() => {
+    setSecurityPrefs(loadSecurityPrefs());
+  }, []);
+
+  const timeoutSeconds =
+    (securityPrefs.autoLockMinutes || APP_CONFIG.autoLockMinutes) * 60;
   const lastActivityRef = React.useRef<number>(Date.now());
   const [remainingLockSeconds, setRemainingLockSeconds] = React.useState(timeoutSeconds);
 
+  const updateSecurityPrefs = React.useCallback((next: Partial<VaultSecurityPrefs>) => {
+    setSecurityPrefs((prev) => {
+      const merged = { ...prev, ...next };
+      saveSecurityPrefs(merged);
+      return merged;
+    });
+  }, []);
+
+  const lockRestrictedItems = React.useCallback(() => {
+    setUnlockedRestrictedItems({});
+  }, []);
+
+  const markItemUnlocked = React.useCallback((id: string, expiresAtIso: string) => {
+    const expMs = new Date(expiresAtIso).getTime();
+    setUnlockedRestrictedItems((prev) => ({
+      ...prev,
+      [id]: Number.isFinite(expMs) ? expMs : Date.now() + 60_000,
+    }));
+  }, []);
+
+  const isItemUnlocked = React.useCallback(
+    (id: string) => {
+      const exp = unlockedRestrictedItems[id];
+      return typeof exp === 'number' && exp > Date.now();
+    },
+    [unlockedRestrictedItems]
+  );
+
+  const patchItemFlags = React.useCallback(
+    (
+      id: string,
+      patch: Partial<
+        Pick<DecryptedVaultItem, 'isRestricted' | 'itemTotpEnabled' | 'itemTotpLabel'>
+      >
+    ) => {
+      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+    },
+    []
+  );
+
   const lockVault = React.useCallback(() => {
     setMasterKey(null);
+    setVault2faToken(null);
+    setUnlockedRestrictedItems({});
     setItems([]);
     setRemainingLockSeconds(timeoutSeconds);
   }, [timeoutSeconds]);
@@ -119,6 +212,40 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('pagehide', handlePageHide);
     return () => window.removeEventListener('pagehide', handlePageHide);
   }, [lockVault]);
+
+  // Re-lock restricted items immediately when switching browser tab (if enabled)
+  React.useEffect(() => {
+    if (!securityPrefs.hideOnTabBlur) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        lockRestrictedItems();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [securityPrefs.hideOnTabBlur, lockRestrictedItems]);
+
+  // Expire per-item unlock grants automatically
+  React.useEffect(() => {
+    const keys = Object.keys(unlockedRestrictedItems);
+    if (keys.length === 0) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setUnlockedRestrictedItems((prev) => {
+        let changed = false;
+        const next: Record<string, number> = {};
+        for (const [k, exp] of Object.entries(prev)) {
+          if (exp > now) {
+            next[k] = exp;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [unlockedRestrictedItems]);
 
   // Inactivity auto-lock tracker
   React.useEffect(() => {
@@ -173,10 +300,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   }, [token]);
 
   const refreshItemsWithKey = React.useCallback(
-    async (key: CryptoKey, activeToken: string) => {
+    async (key: CryptoKey, activeToken: string, active2faToken?: string | null) => {
       setLoadingItems(true);
       try {
-        const encrypted = await api.listVaultItems(activeToken);
+        const encrypted = await api.listVaultItems(activeToken, active2faToken);
         const decrypted = await decryptAll(key, encrypted);
         setItems(decrypted);
       } finally {
@@ -188,8 +315,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   const refreshItems = React.useCallback(async () => {
     if (!token || !masterKey) return;
-    await refreshItemsWithKey(masterKey, token);
-  }, [token, masterKey, refreshItemsWithKey]);
+    await refreshItemsWithKey(masterKey, token, vault2faToken);
+  }, [token, masterKey, vault2faToken, refreshItemsWithKey]);
 
   const initializeVault = React.useCallback(
     async (masterPassword: string) => {
@@ -210,13 +337,35 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       setProfile(created);
       setProfileState('ready');
       setMasterKey(derivedKey);
+      setVault2faToken(null);
       setItems([]);
     },
     [token]
   );
 
+  const verifyMasterPassword = React.useCallback(
+    async (masterPassword: string): Promise<boolean> => {
+      const activeProfile = profile ?? (await refreshProfile());
+      if (!activeProfile) return false;
+      const derivedKey = await deriveMasterKey(
+        masterPassword,
+        activeProfile.kdfSalt,
+        activeProfile.kdfIterations
+      );
+      if (activeProfile.kdfVerifier && activeProfile.kdfVerifierIv) {
+        return verifyMasterKey(
+          derivedKey,
+          activeProfile.kdfVerifier,
+          activeProfile.kdfVerifierIv
+        );
+      }
+      return true;
+    },
+    [profile, refreshProfile]
+  );
+
   const unlockVault = React.useCallback(
-    async (masterPassword: string) => {
+    async (masterPassword: string, twoFactorCode?: string) => {
       if (!token) throw new Error('Sign in required.');
       const activeProfile = profile ?? (await refreshProfile());
       if (!activeProfile) {
@@ -241,7 +390,22 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const encrypted = await api.listVaultItems(token);
+      let active2faToken = vault2faToken;
+      if (activeProfile.totpEnabled) {
+        if (!twoFactorCode || !twoFactorCode.trim()) {
+          throw new Vault2faRequiredError();
+        }
+        const verified = await api.verifyGlobal2fa(token, twoFactorCode.trim());
+        active2faToken = verified.vault2faToken;
+        setVault2faToken(active2faToken);
+        setProfile((prev) =>
+          prev
+            ? { ...prev, recoveryCodesRemaining: verified.recoveryCodesRemaining }
+            : prev
+        );
+      }
+
+      const encrypted = await api.listVaultItems(token, active2faToken);
       if (!activeProfile.kdfVerifier && encrypted.length > 0) {
         try {
           await decryptJson<VaultItemSecret>(derivedKey, encrypted[0].encryptedData, encrypted[0].iv);
@@ -255,54 +419,98 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       setMasterKey(derivedKey);
       setItems(decrypted);
     },
-    [token, profile, refreshProfile]
+    [token, profile, vault2faToken, refreshProfile]
   );
 
   const createItem = React.useCallback(
-    async (category: VaultCategory, secret: VaultItemSecret) => {
+    async (category: VaultCategory, secret: VaultItemSecret, isRestricted = false) => {
       if (!token || !masterKey) throw new Error('Vault is locked.');
       const { encryptedData, iv } = await encryptJson(masterKey, secret);
-      const saved = await api.createVaultItem(token, { encryptedData, iv, category });
+      const saved = await api.createVaultItem(
+        token,
+        { encryptedData, iv, category, isRestricted },
+        vault2faToken
+      );
       const decrypted: DecryptedVaultItem = {
         id: saved.id,
         category: saved.category,
         secret,
+        isRestricted: Boolean(saved.isRestricted),
+        itemTotpEnabled: Boolean(saved.itemTotpEnabled),
+        itemTotpLabel: saved.itemTotpLabel ?? null,
         createdAt: saved.createdAt,
         updatedAt: saved.updatedAt,
       };
       setItems((prev) => [decrypted, ...prev]);
       return decrypted;
     },
-    [token, masterKey]
+    [token, masterKey, vault2faToken]
   );
 
   const updateItem = React.useCallback(
-    async (id: string, category: VaultCategory, secret: VaultItemSecret) => {
+    async (
+      id: string,
+      category: VaultCategory,
+      secret: VaultItemSecret,
+      isRestricted?: boolean
+    ) => {
       if (!token || !masterKey) throw new Error('Vault is locked.');
       // Always encrypt with a fresh random 12-byte IV on every update
       const { encryptedData, iv } = await encryptJson(masterKey, secret);
-      const saved = await api.updateVaultItem(token, id, { encryptedData, iv, category });
+      const saved = await api.updateVaultItem(
+        token,
+        id,
+        { encryptedData, iv, category, isRestricted },
+        vault2faToken
+      );
       const decrypted: DecryptedVaultItem = {
         id: saved.id,
         category: saved.category,
         secret,
+        isRestricted: Boolean(saved.isRestricted),
+        itemTotpEnabled: Boolean(saved.itemTotpEnabled),
+        itemTotpLabel: saved.itemTotpLabel ?? null,
         createdAt: saved.createdAt,
         updatedAt: saved.updatedAt,
       };
       setItems((prev) => prev.map((it) => (it.id === id ? decrypted : it)));
       return decrypted;
     },
-    [token, masterKey]
+    [token, masterKey, vault2faToken]
   );
 
   const deleteItem = React.useCallback(
     async (id: string) => {
       if (!token || !masterKey) throw new Error('Vault is locked.');
-      await api.deleteVaultItem(token, id);
+      await api.deleteVaultItem(token, id, vault2faToken);
       setItems((prev) => prev.filter((it) => it.id !== id));
     },
-    [token, masterKey]
+    [token, masterKey, vault2faToken]
   );
+
+  const exportEncryptedBackup = React.useCallback(async () => {
+    if (!token || !profile) throw new Error('Vault must be unlocked.');
+    const encrypted = await api.listVaultItems(token, vault2faToken);
+    const backup = {
+      format: 'angkorvault-encrypted-backup-v1',
+      exportedAt: new Date().toISOString(),
+      email: profile.email,
+      kdfSalt: profile.kdfSalt,
+      kdfIterations: profile.kdfIterations,
+      kdfVerifier: profile.kdfVerifier,
+      kdfVerifierIv: profile.kdfVerifierIv,
+      items: encrypted.map((item) => ({
+        id: item.id,
+        category: item.category,
+        isRestricted: item.isRestricted,
+        encryptedData: item.encryptedData,
+        iv: item.iv,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      })),
+    };
+    return JSON.stringify(backup, null, 2);
+  }, [token, profile, vault2faToken]);
 
   const createShareLink = React.useCallback(
     async (secret: VaultItemSecret, expiresInHours: number, maxViews: number) => {
@@ -334,17 +542,28 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         profile,
         profileState,
         isUnlocked: masterKey !== null,
+        vault2faToken,
         items,
         loadingItems,
         remainingLockSeconds,
+        securityPrefs,
+        updateSecurityPrefs,
+        setVault2faToken,
+        unlockedRestrictedItems,
+        isItemUnlocked,
+        markItemUnlocked,
+        lockRestrictedItems,
+        patchItemFlags,
         refreshProfile,
         initializeVault,
         unlockVault,
+        verifyMasterPassword,
         lockVault,
         refreshItems,
         createItem,
         updateItem,
         deleteItem,
+        exportEncryptedBackup,
         createShareLink,
       }}
     >

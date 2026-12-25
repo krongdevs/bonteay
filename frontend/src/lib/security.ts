@@ -56,3 +56,40 @@ export function computeUnlockBackoffSeconds(failedAttempts: number): number {
   if (failedAttempts === 4) return 8;
   return 15;
 }
+
+export interface VaultSecurityPrefs {
+  autoLockMinutes: number;
+  hideOnTabBlur: boolean;
+}
+
+const PREFS_KEY = 'angkorvault_security_prefs';
+export const DEFAULT_SECURITY_PREFS: VaultSecurityPrefs = {
+  autoLockMinutes: 15,
+  hideOnTabBlur: true,
+};
+
+export function loadSecurityPrefs(): VaultSecurityPrefs {
+  if (typeof window === 'undefined') return DEFAULT_SECURITY_PREFS;
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_SECURITY_PREFS;
+    const parsed = JSON.parse(raw) as Partial<VaultSecurityPrefs>;
+    const mins = Number(parsed.autoLockMinutes);
+    return {
+      autoLockMinutes: [5, 10, 15, 30].includes(mins) ? mins : 15,
+      hideOnTabBlur:
+        typeof parsed.hideOnTabBlur === 'boolean' ? parsed.hideOnTabBlur : true,
+    };
+  } catch {
+    return DEFAULT_SECURITY_PREFS;
+  }
+}
+
+export function saveSecurityPrefs(prefs: VaultSecurityPrefs): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
