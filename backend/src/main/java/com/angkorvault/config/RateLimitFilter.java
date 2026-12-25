@@ -24,8 +24,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final long WINDOW_MILLIS = 60_000L;
 
-    @Value("${angkorvault.rate-limit.share-read-per-minute:60}")
+    @Value("${angkorvault.rate-limit.share-read-per-minute:30}")
     private int shareReadLimit;
+
+    @Value("${angkorvault.rate-limit.sensitive-write-per-minute:20}")
+    private int sensitiveWriteLimit;
 
     @Value("${angkorvault.rate-limit.default-per-minute:120}")
     private int defaultLimit;
@@ -37,20 +40,39 @@ public class RateLimitFilter extends OncePerRequestFilter {
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String path = request.getRequestURI();
-        if ("OPTIONS".equalsIgnoreCase(request.getMethod())
+        String method = request.getMethod();
+        if ("OPTIONS".equalsIgnoreCase(method)
                 || path.startsWith("/actuator/")
                 || path.equals("/api/v1/health")) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        boolean isPublicShareRead = "GET".equalsIgnoreCase(request.getMethod())
+        boolean isPublicShareRead = "GET".equalsIgnoreCase(method)
                 && path.startsWith("/api/v1/share/")
                 && !path.equals("/api/v1/share/mine");
 
-        int limit = isPublicShareRead ? shareReadLimit : defaultLimit;
+        boolean isSensitiveWrite = "POST".equalsIgnoreCase(method) && (
+                path.equals("/api/v1/profile/init")
+                        || path.equals("/api/v1/share")
+                        || path.equals("/api/v1/dev/token")
+        );
+
+        String bucketPrefix;
+        int limit;
+        if (isPublicShareRead) {
+            bucketPrefix = "share:";
+            limit = shareReadLimit;
+        } else if (isSensitiveWrite) {
+            bucketPrefix = "write:";
+            limit = sensitiveWriteLimit;
+        } else {
+            bucketPrefix = "api:";
+            limit = defaultLimit;
+        }
+
         String ip = CryptoPayloadValidator.extractClientIp(request);
-        String bucketKey = (isPublicShareRead ? "share:" : "api:") + ip;
+        String bucketKey = bucketPrefix + ip;
 
         long now = System.currentTimeMillis();
         WindowCounter counter = counters.compute(bucketKey, (k, existing) -> {
@@ -62,9 +84,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
         int current = counter.count.incrementAndGet();
         int remaining = Math.max(0, limit - current);
+        response.setHeader("X-RateLimit-Limit", String.valueOf(limit));
         response.setHeader("X-RateLimit-Remaining", String.valueOf(remaining));
 
         if (current > limit) {
+            long retryAfterSec = Math.max(1L, (WINDOW_MILLIS - (now - counter.windowStart)) / 1000L);
+            response.setHeader("Retry-After", String.valueOf(retryAfterSec));
             response.setStatus(429);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.getWriter().write(
@@ -73,8 +98,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Occasional cleanup to bound map size
-        if (counters.size() > 10_000) {
+        // Bound map size deterministically
+        if (counters.size() > 5_000) {
             counters.entrySet().removeIf(e -> now - e.getValue().windowStart >= WINDOW_MILLIS * 2);
         }
 
