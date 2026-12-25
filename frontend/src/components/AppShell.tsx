@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 const NAV_ITEMS = [
   { href: '/vault', label: 'Vault', icon: KeyRound },
   { href: '/shares', label: 'Active Shares', icon: Share2 },
+  { href: '/security', label: 'Security & 2FA', icon: ShieldCheck },
   { href: '/audit', label: 'Audit Logs', icon: ScrollText },
 ];
 
