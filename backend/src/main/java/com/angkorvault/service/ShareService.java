@@ -83,7 +83,8 @@ public class ShareService {
 
     @Transactional
     public void revokeShare(String oidcSub, String shareId, HttpServletRequest httpRequest) {
-        ShareLink share = shareLinkRepository.findByIdAndOidcSub(shareId, oidcSub)
+        validator.requireValidUuid(shareId, "shareId");
+        ShareLink share = shareLinkRepository.findByIdAndOidcSub(shareId.trim(), oidcSub)
                 .orElseThrow(() -> new ResourceNotFoundException("Share link not found"));
         shareLinkRepository.delete(share);
         auditService.record(oidcSub, AuditAction.REVOKE_SHARE, httpRequest);
@@ -92,15 +93,18 @@ public class ShareService {
     /**
      * Atomically consumes a share view slot using a single conditional UPDATE statement.
      * Deletes the ciphertext immediately when the final allowed view is consumed or if expired.
+     * Records a CONSUME_SHARE audit event against the share owner (never logging ciphertext or keys).
      */
     @Transactional
-    public ConsumeShareResponse consumeShare(String shareId) {
+    public ConsumeShareResponse consumeShare(String shareId, HttpServletRequest httpRequest) {
+        validator.requireValidUuid(shareId, "shareId");
+        String safeId = shareId.trim();
         Instant now = Instant.now();
-        int updated = shareLinkRepository.incrementViewCountAtomically(shareId, now);
+        int updated = shareLinkRepository.incrementViewCountAtomically(safeId, now);
 
         if (updated == 0) {
             // Either missing or expired/exhausted. Purge if stale so ciphertext doesn't linger.
-            ShareLink existing = shareLinkRepository.findById(shareId).orElse(null);
+            ShareLink existing = shareLinkRepository.findById(safeId).orElse(null);
             if (existing == null) {
                 throw new ResourceNotFoundException("Share link not found or already destroyed");
             }
@@ -108,8 +112,10 @@ public class ShareService {
             throw new GoneException("Share link has expired or reached its maximum view count");
         }
 
-        ShareLink share = shareLinkRepository.findById(shareId)
+        ShareLink share = shareLinkRepository.findById(safeId)
                 .orElseThrow(() -> new GoneException("Share link is no longer available"));
+
+        auditService.record(share.getOidcSub(), AuditAction.CONSUME_SHARE, httpRequest);
 
         int remaining = Math.max(0, share.getMaxViews() - share.getViewCount());
         ConsumeShareResponse response = new ConsumeShareResponse(

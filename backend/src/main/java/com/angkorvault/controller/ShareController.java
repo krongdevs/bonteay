@@ -61,7 +61,7 @@ public class ShareController {
      * The decryption key resides exclusively in the browser URL fragment (#key=...) and is never sent here.
      */
     @GetMapping("/{id}")
-    public ConsumeShareResponse consumeShare(@PathVariable String id) {
-        return shareService.consumeShare(id);
+    public ConsumeShareResponse consumeShare(@PathVariable String id, HttpServletRequest httpRequest) {
+        return shareService.consumeShare(id, httpRequest);
     }
 }

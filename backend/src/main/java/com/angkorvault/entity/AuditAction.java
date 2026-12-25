@@ -6,5 +6,6 @@ public enum AuditAction {
     UPDATE_ITEM,
     DELETE_ITEM,
     CREATE_SHARE,
+    CONSUME_SHARE,
     REVOKE_SHARE
 }
