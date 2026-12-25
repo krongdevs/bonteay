@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, KeyRound, CreditCard, FileText, ShieldCheck, Save } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, CreditCard, FileText, ShieldCheck, Save, Lock } from 'lucide-react';
 import { useVault } from '@/lib/vault';
 import type { DecryptedVaultItem, VaultCategory } from '@/lib/types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -40,6 +40,7 @@ export function VaultItemForm({
   const [username, setUsername] = React.useState(initialItem?.secret.username ?? '');
   const [password, setPassword] = React.useState(initialItem?.secret.password ?? '');
   const [notes, setNotes] = React.useState(initialItem?.secret.notes ?? '');
+  const [isRestricted, setIsRestricted] = React.useState(initialItem?.isRestricted ?? false);
   const [showPassword, setShowPassword] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -67,10 +68,15 @@ export function VaultItemForm({
         notes,
       };
       if (mode === 'create') {
-        await createItem(category, secret);
+        await createItem(category, secret, isRestricted);
         notify('Encrypted item saved to vault', 'success');
       } else if (initialItem) {
-        await updateItem(initialItem.id, category, secret);
+        await updateItem(
+          initialItem.id,
+          category,
+          secret,
+          initialItem.itemTotpEnabled ? true : isRestricted
+        );
         notify('Item re-encrypted with a fresh IV and saved', 'success');
       }
       router.push('/vault');
@@ -184,6 +190,29 @@ export function VaultItemForm({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-muted/25 p-3">
+                  <input
+                    type="checkbox"
+                    checked={initialItem?.itemTotpEnabled ? true : isRestricted}
+                    disabled={Boolean(initialItem?.itemTotpEnabled)}
+                    onChange={(e) => setIsRestricted(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-primary"
+                  />
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                      <Lock className="h-3.5 w-3.5 text-amber-500" />
+                      <span>Restrict this item (Require step-up verification)</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {initialItem?.itemTotpEnabled
+                        ? 'Dedicated per-item 2FA is active. Remove it from the Vault shield menu to unrestrict.'
+                        : 'Keeps secret locked even when vault is open. After saving, you can also attach a dedicated per-item 2FA authenticator.'}
+                    </p>
+                  </div>
+                </label>
               </div>
             </div>
 

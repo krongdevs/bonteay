@@ -16,6 +16,9 @@ import {
   FileText,
   ShieldAlert,
   ShieldCheck,
+  Shield,
+  Lock,
+  Unlock,
   Repeat,
   ExternalLink,
   RefreshCw,
@@ -44,6 +47,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { TotpSetupDialog } from '@/components/TotpSetupModal';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { useVault } from '@/lib/vault';
 import { computeVaultHealth } from '@/lib/crypto';
 import {
@@ -52,10 +58,10 @@ import {
   copySecretWithAutoClear,
   sanitizeExternalUrl,
 } from '@/lib/security';
-import type { DecryptedVaultItem, VaultCategory } from '@/lib/types';
+import type { DecryptedVaultItem, TotpSetupDto, VaultCategory } from '@/lib/types';
 import { formatDateTime } from '@/lib/utils';
 
-type HealthFilter = 'all' | 'weak' | 'reused';
+type HealthFilter = 'all' | 'weak' | 'reused' | 'restricted';
 const PAGE_SIZE = 10;
 
 function CategoryBadge({ category }: { category: VaultCategory }) {
@@ -84,7 +90,22 @@ function CategoryBadge({ category }: { category: VaultCategory }) {
 }
 
 export default function VaultDashboardPage() {
-  const { items, loadingItems, refreshItems, deleteItem, createShareLink } = useVault();
+  const { session } = useAuth();
+  const token = session?.accessToken ?? null;
+  const {
+    profile,
+    vault2faToken,
+    items,
+    loadingItems,
+    securityPrefs,
+    isItemUnlocked,
+    markItemUnlocked,
+    patchItemFlags,
+    verifyMasterPassword,
+    refreshItems,
+    deleteItem,
+    createShareLink,
+  } = useVault();
   const { notify } = useToast();
 
   const [query, setQuery] = React.useState('');
@@ -105,7 +126,42 @@ export default function VaultDashboardPage() {
   const [generatedShareUrl, setGeneratedShareUrl] = React.useState<string | null>(null);
   const [copiedShare, setCopiedShare] = React.useState(false);
 
+  // Restricted Item Unlock dialog
+  const [unlockTarget, setUnlockTarget] = React.useState<DecryptedVaultItem | null>(null);
+  const [unlockSecretInput, setUnlockSecretInput] = React.useState('');
+  const [unlockBusy, setUnlockBusy] = React.useState(false);
+  const [unlockError, setUnlockError] = React.useState<string | null>(null);
+
+  // Per-Item Restriction & Dedicated 2FA Management dialog
+  const [securityTarget, setSecurityTarget] = React.useState<DecryptedVaultItem | null>(null);
+  const [itemLabelInput, setItemLabelInput] = React.useState('');
+  const [securityBusy, setSecurityBusy] = React.useState(false);
+  const [securityError, setSecurityError] = React.useState<string | null>(null);
+  const [disableItemCode, setDisableItemCode] = React.useState('');
+
+  // Per-Item TOTP Setup QR modal
+  const [itemSetupOpen, setItemSetupOpen] = React.useState(false);
+  const [itemSetupData, setItemSetupData] = React.useState<TotpSetupDto | null>(null);
+  const [itemSetupBusy, setItemSetupBusy] = React.useState(false);
+  const [itemSetupError, setItemSetupError] = React.useState<string | null>(null);
+
   const health = React.useMemo(() => computeVaultHealth(items), [items]);
+  const restrictedCount = React.useMemo(
+    () => items.filter((item) => item.isRestricted).length,
+    [items]
+  );
+
+  // Auto-hide revealed secrets whenever switching browser tabs
+  React.useEffect(() => {
+    if (!securityPrefs.hideOnTabBlur) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        setRevealedIds(new Set());
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [securityPrefs.hideOnTabBlur]);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -113,6 +169,7 @@ export default function VaultDashboardPage() {
       if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
       if (healthFilter === 'weak' && !health.weakIds.has(item.id)) return false;
       if (healthFilter === 'reused' && !health.reusedIds.has(item.id)) return false;
+      if (healthFilter === 'restricted' && !item.isRestricted) return false;
       if (!q) return true;
       return (
         item.secret.title.toLowerCase().includes(q) ||
@@ -155,7 +212,6 @@ export default function VaultDashboardPage() {
         next.delete(id);
       } else {
         next.add(id);
-        // Auto-re-mask revealed secrets so passwords don't remain exposed on screen
         const timerId = window.setTimeout(() => {
           setRevealedIds((curr) => {
             if (!curr.has(id)) return curr;
@@ -229,14 +285,203 @@ export default function VaultDashboardPage() {
     window.setTimeout(() => setCopiedShare(false), 2000);
   };
 
+  // --- Restricted Item Unlock ---
+  const openUnlockDialog = (item: DecryptedVaultItem) => {
+    setUnlockTarget(item);
+    setUnlockSecretInput('');
+    setUnlockError(null);
+  };
+
+  const handleUnlockRestrictedSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockTarget || !token) return;
+    setUnlockBusy(true);
+    setUnlockError(null);
+    try {
+      if (unlockTarget.itemTotpEnabled) {
+        const res = await api.verifyItem2fa(
+          token,
+          unlockTarget.id,
+          unlockSecretInput.trim(),
+          vault2faToken
+        );
+        markItemUnlocked(unlockTarget.id, res.expiresAt);
+      } else if (profile?.totpEnabled) {
+        await api.verifyGlobal2fa(token, unlockSecretInput.trim());
+        markItemUnlocked(unlockTarget.id, new Date(Date.now() + 60_000).toISOString());
+      } else {
+        const ok = await verifyMasterPassword(unlockSecretInput);
+        if (!ok) {
+          throw new Error('Incorrect Master Password.');
+        }
+        markItemUnlocked(unlockTarget.id, new Date(Date.now() + 60_000).toISOString());
+      }
+      notify(`"${unlockTarget.secret.title}" unlocked for 60 seconds`, 'success');
+      setUnlockTarget(null);
+      setUnlockSecretInput('');
+    } catch (err) {
+      setUnlockError(err instanceof Error ? err.message : 'Verification failed.');
+    } finally {
+      setUnlockBusy(false);
+    }
+  };
+
+  // --- Per-Item Restriction & Dedicated 2FA Controls ---
+  const openSecurityDialog = (item: DecryptedVaultItem) => {
+    setSecurityTarget(item);
+    setItemLabelInput(item.itemTotpLabel || item.secret.title.slice(0, 48));
+    setDisableItemCode('');
+    setSecurityError(null);
+  };
+
+  const handleToggleRestriction = async (nextRestricted: boolean) => {
+    if (!securityTarget || !token) return;
+    setSecurityBusy(true);
+    setSecurityError(null);
+    try {
+      const res = await api.updateItemRestriction(
+        token,
+        securityTarget.id,
+        { restricted: nextRestricted, code: disableItemCode.trim() || undefined },
+        vault2faToken
+      );
+      patchItemFlags(securityTarget.id, {
+        isRestricted: res.isRestricted,
+        itemTotpEnabled: res.itemTotpEnabled,
+        itemTotpLabel: res.itemTotpLabel,
+      });
+      setSecurityTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              isRestricted: res.isRestricted,
+              itemTotpEnabled: res.itemTotpEnabled,
+              itemTotpLabel: res.itemTotpLabel,
+            }
+          : null
+      );
+      notify(
+        nextRestricted
+          ? 'Item marked as Restricted'
+          : 'Restriction removed from item',
+        'success'
+      );
+      setDisableItemCode('');
+    } catch (err) {
+      setSecurityError(err instanceof Error ? err.message : 'Failed to update restriction.');
+    } finally {
+      setSecurityBusy(false);
+    }
+  };
+
+  const handleStartItem2faSetup = async () => {
+    if (!securityTarget || !token) return;
+    setItemSetupBusy(true);
+    setItemSetupError(null);
+    try {
+      const setup = await api.setupItem2fa(
+        token,
+        securityTarget.id,
+        itemLabelInput.trim() || securityTarget.secret.title,
+        vault2faToken
+      );
+      setItemSetupData(setup);
+      setItemSetupOpen(true);
+    } catch (err) {
+      setSecurityError(err instanceof Error ? err.message : 'Failed to start item 2FA setup.');
+    } finally {
+      setItemSetupBusy(false);
+    }
+  };
+
+  const handleVerifyItem2faEnable = async (code: string) => {
+    if (!securityTarget || !token) return;
+    setItemSetupBusy(true);
+    setItemSetupError(null);
+    try {
+      const res = await api.enableItem2fa(token, securityTarget.id, code, vault2faToken);
+      patchItemFlags(securityTarget.id, {
+        isRestricted: res.isRestricted,
+        itemTotpEnabled: res.itemTotpEnabled,
+        itemTotpLabel: res.itemTotpLabel,
+      });
+      markItemUnlocked(securityTarget.id, res.expiresAt);
+      setSecurityTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              isRestricted: res.isRestricted,
+              itemTotpEnabled: res.itemTotpEnabled,
+              itemTotpLabel: res.itemTotpLabel,
+            }
+          : null
+      );
+      setItemSetupOpen(false);
+      setItemSetupData(null);
+      notify('Dedicated per-item 2FA enabled!', 'success');
+    } catch (err) {
+      setItemSetupError(err instanceof Error ? err.message : 'Invalid verification code.');
+    } finally {
+      setItemSetupBusy(false);
+    }
+  };
+
+  const handleDisableItem2fa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!securityTarget || !token) return;
+    setSecurityBusy(true);
+    setSecurityError(null);
+    try {
+      const res = await api.disableItem2fa(
+        token,
+        securityTarget.id,
+        disableItemCode.trim(),
+        vault2faToken
+      );
+      patchItemFlags(securityTarget.id, {
+        isRestricted: res.isRestricted,
+        itemTotpEnabled: res.itemTotpEnabled,
+        itemTotpLabel: res.itemTotpLabel,
+      });
+      setSecurityTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              isRestricted: res.isRestricted,
+              itemTotpEnabled: res.itemTotpEnabled,
+              itemTotpLabel: res.itemTotpLabel,
+            }
+          : null
+      );
+      setDisableItemCode('');
+      notify('Dedicated per-item 2FA removed', 'default');
+    } catch (err) {
+      setSecurityError(err instanceof Error ? err.message : 'Invalid 6-digit code.');
+    } finally {
+      setSecurityBusy(false);
+    }
+  };
+
   return (
     <AppShell>
       <PageShell tier="workspace">
         <PageHeader
           title="Encrypted Vault"
           subtitle="All records are decrypted locally in browser memory. Search and health checks never touch the server."
+          badges={
+            profile?.totpEnabled ? (
+              <Badge variant="success">Global 2FA</Badge>
+            ) : undefined
+          }
           actions={
             <>
+              <Link
+                href="/security"
+                className={buttonClasses({ variant: 'outline' })}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                <span>Security &amp; 2FA</span>
+              </Link>
               <Button
                 variant="outline"
                 onClick={() => refreshItems().catch((err) => notify(err.message, 'error'))}
@@ -273,24 +518,42 @@ export default function VaultDashboardPage() {
             onClick={() => setHealthFilter('all')}
           />
           <KpiCard
-            label="Weak Passwords"
-            value={health.weakIds.size}
-            meta="Click to filter weak items"
+            label="Restricted Items"
+            value={restrictedCount}
+            meta="Click to filter locked items"
             valueClassName={
-              health.weakIds.size > 0 ? 'text-rose-600 dark:text-rose-400' : undefined
+              restrictedCount > 0 ? 'text-amber-600 dark:text-amber-400' : undefined
             }
-            icon={<ShieldAlert className="h-4 w-4 text-rose-500" />}
-            onClick={() => setHealthFilter(healthFilter === 'weak' ? 'all' : 'weak')}
+            icon={<Lock className="h-4 w-4 text-amber-500" />}
+            onClick={() => setHealthFilter(healthFilter === 'restricted' ? 'all' : 'restricted')}
           />
           <KpiCard
-            label="Reused Passwords"
-            value={health.reusedIds.size}
-            meta="Click to filter duplicates"
+            label="Weak / Reused"
+            value={health.weakIds.size + health.reusedIds.size}
+            meta={`${health.weakIds.size} weak · ${health.reusedIds.size} reused`}
             valueClassName={
-              health.reusedIds.size > 0 ? 'text-amber-600 dark:text-amber-400' : undefined
+              health.weakIds.size > 0
+                ? 'text-rose-600 dark:text-rose-400'
+                : health.reusedIds.size > 0
+                ? 'text-amber-600 dark:text-amber-400'
+                : undefined
             }
-            icon={<Repeat className="h-4 w-4 text-amber-500" />}
-            onClick={() => setHealthFilter(healthFilter === 'reused' ? 'all' : 'reused')}
+            icon={
+              health.weakIds.size > 0 ? (
+                <ShieldAlert className="h-4 w-4 text-rose-500" />
+              ) : (
+                <Repeat className="h-4 w-4 text-amber-500" />
+              )
+            }
+            onClick={() =>
+              setHealthFilter(
+                healthFilter === 'weak'
+                  ? 'reused'
+                  : healthFilter === 'reused'
+                  ? 'all'
+                  : 'weak'
+              )
+            }
           />
         </KpiGrid>
 
@@ -362,6 +625,7 @@ export default function VaultDashboardPage() {
                   const revealed = revealedIds.has(item.id);
                   const isWeak = health.weakIds.has(item.id);
                   const isReused = health.reusedIds.has(item.id);
+                  const isLockedRestricted = item.isRestricted && !isItemUnlocked(item.id);
 
                   return (
                     <TableRow key={item.id}>
@@ -371,6 +635,19 @@ export default function VaultDashboardPage() {
                             <span className="font-medium text-foreground">
                               {item.secret.title}
                             </span>
+                            {item.isRestricted && (
+                              <Badge variant={isLockedRestricted ? 'warning' : 'success'}>
+                                {isLockedRestricted ? (
+                                  <Lock className="h-3 w-3" />
+                                ) : (
+                                  <Unlock className="h-3 w-3" />
+                                )}
+                                {isLockedRestricted ? 'Restricted' : 'Unlocked'}
+                              </Badge>
+                            )}
+                            {item.itemTotpEnabled && (
+                              <Badge variant="default">Item 2FA</Badge>
+                            )}
                             {isWeak && <Badge variant="destructive">Weak</Badge>}
                             {isReused && <Badge variant="warning">Reused</Badge>}
                             {item.decryptionError && (
@@ -398,7 +675,9 @@ export default function VaultDashboardPage() {
                         <CategoryBadge category={item.category} />
                       </TableCell>
                       <TableCell>
-                        {item.secret.username ? (
+                        {isLockedRestricted ? (
+                          <span className="font-mono text-xs text-muted-foreground">••••••</span>
+                        ) : item.secret.username ? (
                           <div className="flex items-center gap-1.5">
                             <span className="text-sm text-foreground">{item.secret.username}</span>
                             <Button
@@ -416,7 +695,18 @@ export default function VaultDashboardPage() {
                         )}
                       </TableCell>
                       <TableCell>
-                        {item.secret.password ? (
+                        {isLockedRestricted ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openUnlockDialog(item)}
+                          >
+                            <Lock className="h-3.5 w-3.5 text-amber-500" />
+                            <span>
+                              {item.itemTotpEnabled ? 'Unlock w/ Item 2FA' : 'Unlock'}
+                            </span>
+                          </Button>
+                        ) : item.secret.password ? (
                           <div className="flex items-center gap-1.5">
                             <code className="rounded bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
                               {revealed ? item.secret.password : '••••••••••••'}
@@ -457,23 +747,52 @@ export default function VaultDashboardPage() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8"
+                            onClick={() => openSecurityDialog(item)}
+                            title="Restrict item & dedicated 2FA"
+                          >
+                            <Shield
+                              className={`h-4 w-4 ${
+                                item.itemTotpEnabled
+                                  ? 'text-emerald-500'
+                                  : item.isRestricted
+                                  ? 'text-amber-500'
+                                  : ''
+                              }`}
+                            />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
                             onClick={() => openShareDialog(item)}
                             title="Create one-time share link"
-                            disabled={item.decryptionError}
+                            disabled={item.decryptionError || isLockedRestricted}
                           >
                             <Share2 className="h-4 w-4" />
                           </Button>
-                          <Link
-                            href={`/vault/${item.id}/edit`}
-                            className={buttonClasses({
-                              variant: 'ghost',
-                              size: 'icon',
-                              className: 'h-8 w-8',
-                            })}
-                            title="Edit item"
-                          >
-                            <Edit3 className="h-4 w-4" />
-                          </Link>
+                          {isLockedRestricted ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              disabled
+                              title="Unlock item before editing"
+                            >
+                              <Edit3 className="h-4 w-4" />
+                            </Button>
+                          ) : (
+                            <Link
+                              href={`/vault/${item.id}/edit`}
+                              className={buttonClasses({
+                                variant: 'ghost',
+                                size: 'icon',
+                                className: 'h-8 w-8',
+                              })}
+                              title="Edit item"
+                            >
+                              <Edit3 className="h-4 w-4" />
+                            </Link>
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"
@@ -498,6 +817,235 @@ export default function VaultDashboardPage() {
             onPageChange={setPage}
           />
         </TableCard>
+
+        {/* Unlock Restricted Item dialog */}
+        <Dialog
+          open={unlockTarget !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setUnlockTarget(null);
+              setUnlockSecretInput('');
+              setUnlockError(null);
+            }
+          }}
+          title={`Unlock "${unlockTarget?.secret.title ?? ''}"`}
+          description={
+            unlockTarget?.itemTotpEnabled
+              ? `Enter the dedicated 6-digit 2FA code for ${unlockTarget.itemTotpLabel || 'this restricted item'}.`
+              : profile?.totpEnabled
+              ? 'This item is restricted. Enter your Global Vault 2FA code to unlock for 60 seconds.'
+              : 'This item is restricted. Re-enter your Master Password to unlock for 60 seconds.'
+          }
+        >
+          <form onSubmit={handleUnlockRestrictedSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="unlock-restricted-input">
+                {unlockTarget?.itemTotpEnabled
+                  ? 'Dedicated Item 2FA Code'
+                  : profile?.totpEnabled
+                  ? 'Global Vault 2FA or Recovery Code'
+                  : 'Master Password'}
+              </Label>
+              <Input
+                id="unlock-restricted-input"
+                type={
+                  !unlockTarget?.itemTotpEnabled && !profile?.totpEnabled
+                    ? 'password'
+                    : 'text'
+                }
+                inputMode={unlockTarget?.itemTotpEnabled ? 'numeric' : undefined}
+                autoComplete={
+                  unlockTarget?.itemTotpEnabled || profile?.totpEnabled
+                    ? 'one-time-code'
+                    : 'current-password'
+                }
+                placeholder={
+                  unlockTarget?.itemTotpEnabled
+                    ? '123456'
+                    : profile?.totpEnabled
+                    ? '123456 or ABCD-EFGH'
+                    : 'Enter Master Password'
+                }
+                value={unlockSecretInput}
+                onChange={(e) => setUnlockSecretInput(e.target.value)}
+                className={
+                  unlockTarget?.itemTotpEnabled
+                    ? 'text-center font-mono text-lg tracking-[0.35em]'
+                    : 'font-mono'
+                }
+                autoFocus
+                required
+              />
+            </div>
+            {unlockError && (
+              <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200">
+                {unlockError}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setUnlockTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={unlockBusy}>
+                <Unlock className="h-4 w-4" />
+                <span>{unlockBusy ? 'Verifying...' : 'Unlock for 60s'}</span>
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+
+        {/* Item Restriction & Dedicated 2FA Management dialog */}
+        <Dialog
+          open={securityTarget !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setSecurityTarget(null);
+              setSecurityError(null);
+              setDisableItemCode('');
+            }
+          }}
+          title="Item Protection & Dedicated 2FA"
+          description={`Configure extra restriction and an optional separate 2FA authenticator just for "${securityTarget?.secret.title ?? ''}".`}
+        >
+          {securityTarget && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 p-3">
+                <div className="space-y-0.5">
+                  <div className="text-sm font-medium text-foreground">
+                    Restriction Status
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {securityTarget.isRestricted
+                      ? 'Locked behind step-up verification even while vault is open.'
+                      : 'Protected by Global Vault 2FA only (standard item).'}
+                  </p>
+                </div>
+                <Badge variant={securityTarget.isRestricted ? 'warning' : 'outline'}>
+                  {securityTarget.isRestricted ? 'Restricted' : 'Standard'}
+                </Badge>
+              </div>
+
+              {securityTarget.itemTotpEnabled ? (
+                <form onSubmit={handleDisableItem2fa} className="space-y-3 rounded-md border border-emerald-200 bg-emerald-50/60 p-3.5 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+                  <div className="flex items-center gap-2 text-sm font-medium text-emerald-800 dark:text-emerald-200">
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>
+                      Dedicated 2FA Active
+                      {securityTarget.itemTotpLabel ? ` (${securityTarget.itemTotpLabel})` : ''}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    To remove dedicated 2FA (or unrestrict this item), verify its current 6-digit code:
+                  </p>
+                  <Input
+                    inputMode="numeric"
+                    placeholder="123456"
+                    value={disableItemCode}
+                    onChange={(e) =>
+                      setDisableItemCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                    }
+                    className="font-mono text-center tracking-[0.3em]"
+                    required
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      disabled={securityBusy || disableItemCode.length !== 6}
+                    >
+                      Remove Item 2FA
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      disabled={securityBusy || disableItemCode.length !== 6}
+                      onClick={() => void handleToggleRestriction(false)}
+                    >
+                      Remove 2FA &amp; Unrestrict
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      Toggle restriction without a separate 2FA secret:
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={securityTarget.isRestricted ? 'outline' : 'default'}
+                      disabled={securityBusy}
+                      onClick={() => void handleToggleRestriction(!securityTarget.isRestricted)}
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      <span>
+                        {securityTarget.isRestricted ? 'Unrestrict Item' : 'Mark as Restricted'}
+                      </span>
+                    </Button>
+                  </div>
+
+                  <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3.5">
+                    <div className="text-sm font-medium text-foreground">
+                      Add Dedicated Per-Item 2FA (Optional)
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Generates a completely separate TOTP authenticator key just for this item and automatically marks it as Restricted.
+                    </p>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="item-totp-label">Authenticator Label</Label>
+                      <Input
+                        id="item-totp-label"
+                        value={itemLabelInput}
+                        onChange={(e) => setItemLabelInput(e.target.value)}
+                        placeholder="e.g. Prod Root SSH"
+                        maxLength={64}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={itemSetupBusy}
+                      onClick={() => void handleStartItem2faSetup()}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span>{itemSetupBusy ? 'Generating...' : 'Setup Dedicated Item 2FA'}</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {securityError && (
+                <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200">
+                  {securityError}
+                </div>
+              )}
+            </div>
+          )}
+        </Dialog>
+
+        <TotpSetupDialog
+          open={itemSetupOpen}
+          onOpenChange={(open) => {
+            setItemSetupOpen(open);
+            if (!open) {
+              setItemSetupData(null);
+              setItemSetupError(null);
+            }
+          }}
+          title="Setup Dedicated Item 2FA"
+          description="Scan this separate QR code to protect only this restricted vault item."
+          setup={itemSetupData}
+          verifying={itemSetupBusy}
+          error={itemSetupError}
+          onVerify={handleVerifyItem2faEnable}
+          onDone={() => {
+            setItemSetupOpen(false);
+            setItemSetupData(null);
+          }}
+        />
 
         {/* Delete confirmation dialog */}
         <Dialog

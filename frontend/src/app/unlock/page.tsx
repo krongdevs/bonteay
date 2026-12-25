@@ -2,9 +2,9 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import { Lock, ShieldCheck, Eye, EyeOff, LogOut, Loader2 } from 'lucide-react';
+import { Lock, ShieldCheck, Eye, EyeOff, LogOut, Loader2, ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { useVault } from '@/lib/vault';
+import { useVault, Vault2faRequiredError } from '@/lib/vault';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -18,8 +18,10 @@ export default function UnlockPage() {
   const { profile, profileState, isUnlocked, refreshProfile, initializeVault, unlockVault, lockVault } =
     useVault();
 
+  const [step, setStep] = React.useState<'password' | 'totp'>('password');
   const [masterPassword, setMasterPassword] = React.useState('');
   const [confirmPassword, setConfirmPassword] = React.useState('');
+  const [totpCode, setTotpCode] = React.useState('');
   const [showPw, setShowPw] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -72,23 +74,29 @@ export default function UnlockPage() {
       if (profileState === 'uninitialized') {
         await initializeVault(masterPassword);
       } else {
-        await unlockVault(masterPassword);
+        await unlockVault(masterPassword, step === 'totp' ? totpCode : undefined);
       }
       setFailedAttempts(0);
       setLockoutSeconds(0);
       setMasterPassword('');
       setConfirmPassword('');
+      setTotpCode('');
       router.push('/vault');
     } catch (err) {
-      if (profileState !== 'uninitialized') {
-        const nextFailed = failedAttempts + 1;
-        setFailedAttempts(nextFailed);
-        const waitSec = computeUnlockBackoffSeconds(nextFailed);
-        if (waitSec > 0) {
-          setLockoutSeconds(waitSec);
+      if (err instanceof Vault2faRequiredError) {
+        setStep('totp');
+        setError(null);
+      } else {
+        if (profileState !== 'uninitialized') {
+          const nextFailed = failedAttempts + 1;
+          setFailedAttempts(nextFailed);
+          const waitSec = computeUnlockBackoffSeconds(nextFailed);
+          if (waitSec > 0) {
+            setLockoutSeconds(waitSec);
+          }
         }
+        setError(err instanceof Error ? err.message : 'Failed to unlock vault.');
       }
-      setError(err instanceof Error ? err.message : 'Failed to unlock vault.');
     } finally {
       setBusy(false);
     }
@@ -115,19 +123,30 @@ export default function UnlockPage() {
         <CardHeader className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/15 text-primary">
-              <Lock className="h-5 w-5" />
+              {step === 'totp' ? <ShieldCheck className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
             </div>
-            <Badge variant={session.mode === 'dev' ? 'warning' : 'success'}>
-              {session.mode === 'dev' ? 'Dev SSO' : 'AngkorGate'}
-            </Badge>
+            <div className="flex items-center gap-1.5">
+              {profile?.totpEnabled && (
+                <Badge variant="default">2FA Protected</Badge>
+              )}
+              <Badge variant={session.mode === 'dev' ? 'warning' : 'success'}>
+                {session.mode === 'dev' ? 'Dev SSO' : 'AngkorGate'}
+              </Badge>
+            </div>
           </div>
           <CardTitle className="text-xl">
-            {isInit ? 'Create Your Master Password' : 'Unlock Your Vault'}
+            {isInit
+              ? 'Create Your Master Password'
+              : step === 'totp'
+              ? 'Two-Factor Verification'
+              : 'Unlock Your Vault'}
           </CardTitle>
           <CardDescription>
             Signed in as <strong className="text-foreground">{session.email}</strong>.{' '}
             {isInit
               ? 'This password derives your AES-256-GCM key locally. We never store or transmit it.'
+              : step === 'totp'
+              ? 'Enter the 6-digit code from your authenticator app or a single-use recovery code.'
               : 'Enter your Master Password to derive your encryption key locally in browser memory.'}
           </CardDescription>
         </CardHeader>
@@ -172,62 +191,75 @@ export default function UnlockPage() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="master-password">Master Password</Label>
-                <div className="relative">
+              {step === 'password' ? (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="master-password">Master Password</Label>
+                    <div className="relative">
+                      <Input
+                        id="master-password"
+                        type={showPw ? 'text' : 'password'}
+                        value={masterPassword}
+                        onChange={(e) => setMasterPassword(e.target.value)}
+                        placeholder={
+                          isInit ? 'Choose a strong passphrase' : 'Enter your Master Password'
+                        }
+                        className="pr-10"
+                        autoFocus
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPw((v) => !v)}
+                        aria-label={showPw ? 'Hide password' : 'Show password'}
+                        className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      >
+                        {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                    {isInit && <PasswordStrengthMeter password={masterPassword} />}
+                  </div>
+
+                  {isInit && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="confirm-password">Confirm Master Password</Label>
+                      <Input
+                        id="confirm-password"
+                        type={showPw ? 'text' : 'password'}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter your Master Password"
+                        required
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-2">
+                  <Label htmlFor="vault-totp-code">Authenticator or Recovery Code</Label>
                   <Input
-                    id="master-password"
-                    type={showPw ? 'text' : 'password'}
-                    value={masterPassword}
-                    onChange={(e) => setMasterPassword(e.target.value)}
-                    placeholder={isInit ? 'Choose a strong passphrase' : 'Enter your Master Password'}
-                    className="pr-10"
+                    id="vault-totp-code"
+                    inputMode="text"
+                    autoComplete="one-time-code"
+                    placeholder="123456 or ABCD-EFGH"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value)}
+                    className="text-center font-mono text-lg tracking-[0.2em]"
                     autoFocus
                     required
                   />
                   <button
                     type="button"
-                    onClick={() => setShowPw((v) => !v)}
-                    aria-label={showPw ? 'Hide password' : 'Show password'}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    onClick={() => {
+                      setStep('password');
+                      setTotpCode('');
+                      setError(null);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
                   >
-                    {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    <ArrowLeft className="h-3 w-3" />
+                    <span>Back to Master Password</span>
                   </button>
-                </div>
-                {isInit && <PasswordStrengthMeter password={masterPassword} />}
-              </div>
-
-              {isInit && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="confirm-master-password">Confirm Master Password</Label>
-                  <Input
-                    id="confirm-master-password"
-                    type={showPw ? 'text' : 'password'}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter Master Password"
-                    required
-                  />
-                </div>
-              )}
-
-              {!isInit && profile && (
-                <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-primary" />
-                  <span>
-                    PBKDF2-SHA256 ·{' '}
-                    <strong className="font-mono text-foreground">
-                      {profile.kdfIterations.toLocaleString()}
-                    </strong>{' '}
-                    iterations
-                  </span>
-                </div>
-              )}
-
-              {isInit && (
-                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
-                  Zero-knowledge guarantee: If you lose your Master Password, nobody — not AngkorGate
-                  or AngkorVault — can recover your encrypted data.
                 </div>
               )}
 
@@ -237,29 +269,41 @@ export default function UnlockPage() {
                 </div>
               )}
 
-              <Button type="submit" className="w-full" size="lg" disabled={busy || lockoutSeconds > 0}>
+              <Button type="submit" className="w-full" disabled={busy || lockoutSeconds > 0}>
                 {busy ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Deriving AES-256 Key...</span>
+                    <span>{isInit ? 'Initializing...' : 'Verifying...'}</span>
                   </>
                 ) : lockoutSeconds > 0 ? (
-                  <span>Wait {lockoutSeconds}s before retrying</span>
+                  <span>Wait {lockoutSeconds}s</span>
                 ) : (
-                  <span>{isInit ? 'Initialize & Unlock Vault' : 'Unlock Vault'}</span>
+                  <span>
+                    {isInit
+                      ? 'Initialize Zero-Knowledge Vault'
+                      : step === 'totp'
+                      ? 'Verify & Unlock Vault'
+                      : profile?.totpEnabled
+                      ? 'Continue to 2FA Verification'
+                      : 'Unlock Vault'}
+                  </span>
                 )}
               </Button>
 
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="w-full"
-                onClick={handleSignOut}
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>Sign out</span>
-              </Button>
+              <div className="flex items-center justify-between pt-2 text-xs text-muted-foreground">
+                <span>
+                  PBKDF2 SHA-256 ·{' '}
+                  {(profile?.kdfIterations ?? 600_000).toLocaleString()} iterations
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-1 hover:text-foreground"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign out</span>
+                </button>
+              </div>
             </form>
           )}
         </CardContent>
