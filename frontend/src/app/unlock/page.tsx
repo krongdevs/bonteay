@@ -10,6 +10,7 @@ import { Input, Label } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PasswordStrengthMeter } from '@/components/PasswordGeneratorPanel';
+import { computeUnlockBackoffSeconds } from '@/lib/security';
 
 export default function UnlockPage() {
   const router = useRouter();
@@ -22,6 +23,16 @@ export default function UnlockPage() {
   const [showPw, setShowPw] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [failedAttempts, setFailedAttempts] = React.useState(0);
+  const [lockoutSeconds, setLockoutSeconds] = React.useState(0);
+
+  React.useEffect(() => {
+    if (lockoutSeconds <= 0) return;
+    const id = window.setInterval(() => {
+      setLockoutSeconds((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [lockoutSeconds]);
 
   React.useEffect(() => {
     if (!ready) return;
@@ -42,6 +53,7 @@ export default function UnlockPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lockoutSeconds > 0) return;
     setError(null);
 
     if (profileState === 'uninitialized') {
@@ -62,10 +74,20 @@ export default function UnlockPage() {
       } else {
         await unlockVault(masterPassword);
       }
+      setFailedAttempts(0);
+      setLockoutSeconds(0);
       setMasterPassword('');
       setConfirmPassword('');
       router.push('/vault');
     } catch (err) {
+      if (profileState !== 'uninitialized') {
+        const nextFailed = failedAttempts + 1;
+        setFailedAttempts(nextFailed);
+        const waitSec = computeUnlockBackoffSeconds(nextFailed);
+        if (waitSec > 0) {
+          setLockoutSeconds(waitSec);
+        }
+      }
       setError(err instanceof Error ? err.message : 'Failed to unlock vault.');
     } finally {
       setBusy(false);
@@ -215,12 +237,14 @@ export default function UnlockPage() {
                 </div>
               )}
 
-              <Button type="submit" className="w-full" size="lg" disabled={busy}>
+              <Button type="submit" className="w-full" size="lg" disabled={busy || lockoutSeconds > 0}>
                 {busy ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Deriving AES-256 Key...</span>
                   </>
+                ) : lockoutSeconds > 0 ? (
+                  <span>Wait {lockoutSeconds}s before retrying</span>
                 ) : (
                   <span>{isInit ? 'Initialize & Unlock Vault' : 'Unlock Vault'}</span>
                 )}
