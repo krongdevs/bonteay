@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AngkorVault Autofill</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="badge">Zero-Clipboard</div>
+      <h1>AngkorVault Autofill</h1>
+      <p>Decrypts locally and fills directly into the matching login tab without touching your clipboard.</p>
+    </header>
+
+    <form id="fill-form" class="form">
+      <label class="field">
+        <span>API Base URL</span>
+        <input id="api-url" type="url" value="http://localhost:8081" required />
+      </label>
+
+      <label class="field">
+        <span>One-Time Share Link</span>
+        <textarea id="share-url" rows="3" placeholder="http://localhost:3000/share/{id}#{key}" required></textarea>
+      </label>
+
+      <label class="field">
+        <span>Out-of-Band Passcode (if required)</span>
+        <input id="passcode" type="password" autocomplete="off" placeholder="Optional PIN / passcode" />
+      </label>
+
+      <div id="status" class="status hidden" role="status"></div>
+
+      <button id="submit-btn" type="submit" class="btn">
+        Decrypt &amp; Autofill Active Tab
+      </button>
+    </form>
+
+    <footer class="footer">
+      Exact origin match enforced to block phishing sites. Plaintext is never displayed or copied to clipboard.
+    </footer>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
