@@ -96,6 +96,8 @@ class AngkorVaultIntegrationTest {
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string("X-Frame-Options", "DENY"))
                 .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
                 .andExpect(jsonPath("$.status").value("UP"));
     }
 
@@ -258,17 +260,52 @@ class AngkorVaultIntegrationTest {
                 .andReturn();
         String revokeId = objectMapper.readTree(revokeRes.getResponse().getContentAsString()).get("shareId").asText();
 
+        // Bob cannot revoke Alice's share link
+        mockMvc.perform(delete("/api/v1/share/" + revokeId)
+                        .header("Authorization", "Bearer " + bobToken))
+                .andExpect(status().isNotFound());
+
         mockMvc.perform(delete("/api/v1/share/" + revokeId)
                         .header("Authorization", "Bearer " + aliceToken))
                 .andExpect(status().isNoContent());
 
-        // Audit logs for Alice
-        MvcResult auditRes = mockMvc.perform(get("/api/v1/audit")
+        // Reject malformed non-UUID path IDs before hitting database
+        mockMvc.perform(put("/api/v1/vault/not-a-uuid")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(64),
+                                "iv", b64(12),
+                                "category", "login"
+                        ))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/api/v1/vault/not-a-uuid")
                         .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/share/not-a-uuid"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/api/v1/share/not-a-uuid")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isBadRequest());
+
+        // Audit logs for Alice include CONSUME_SHARE events
+        MvcResult auditRes = mockMvc.perform(get("/api/v1/audit")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .header("X-Forwarded-For", "203.0.113.99"))
                 .andExpect(status().isOk())
+                .andExpect(header().exists("X-RateLimit-Limit"))
                 .andReturn();
         JsonNode auditJson = objectMapper.readTree(auditRes.getResponse().getContentAsString());
-        assertThat(auditJson.get("totalElements").asLong()).isGreaterThanOrEqualTo(6);
+        assertThat(auditJson.get("totalElements").asLong()).isGreaterThanOrEqualTo(8);
+        assertThat(auditRes.getResponse().getContentAsString()).contains("CONSUME_SHARE");
+        // Untrusted proxy headers must NOT spoof recorded audit IP
+        assertThat(auditRes.getResponse().getContentAsString()).doesNotContain("203.0.113.99");
+
+        // Verify CONSUME_SHARE filter works
+        mockMvc.perform(get("/api/v1/audit?action=CONSUME_SHARE")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2));
 
         // RBAC on /api/v1/audit/admin
         mockMvc.perform(get("/api/v1/audit/admin")
@@ -279,5 +316,41 @@ class AngkorVaultIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").isNumber());
+    }
+
+    @Test
+    void spoofedForwardedForCannotBypassClientIpExtraction() {
+        org.springframework.mock.web.MockHttpServletRequest req =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        req.setRemoteAddr("198.51.100.10");
+        req.addHeader("X-Forwarded-For", "203.0.113.77");
+        assertThat(com.angkorvault.service.CryptoPayloadValidator.extractClientIp(req))
+                .isEqualTo("198.51.100.10");
+    }
+
+    @Test
+    void sensitiveWriteRateLimitEmitsRetryAfterHeader() throws Exception {
+        String lastRetryAfter = null;
+        int lastStatus = 0;
+        for (int i = 0; i < 25; i++) {
+            MvcResult res = mockMvc.perform(post("/api/v1/dev/token")
+                            .with(req -> {
+                                req.setRemoteAddr("198.51.100.42");
+                                return req;
+                            })
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "email", "rl-" + i + "@example.com",
+                                    "roles", List.of("USER")
+                            ))))
+                    .andReturn();
+            lastStatus = res.getResponse().getStatus();
+            if (lastStatus == 429) {
+                lastRetryAfter = res.getResponse().getHeader("Retry-After");
+                break;
+            }
+        }
+        assertThat(lastStatus).isEqualTo(429);
+        assertThat(lastRetryAfter).isNotBlank();
     }
 }
