@@ -45,6 +45,9 @@ class AngkorVaultIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private com.angkorvault.service.TotpService totpService;
+
     @DynamicPropertySource
     static void overrideProps(DynamicPropertyRegistry registry) throws Exception {
         tempDbFile = Files.createTempFile("angkorvault-test-", ".db");
@@ -352,5 +355,117 @@ class AngkorVaultIntegrationTest {
         }
         assertThat(lastStatus).isEqualTo(429);
         assertThat(lastRetryAfter).isNotBlank();
+    }
+
+    @Test
+    void dualLayer2faProtectsGlobalVaultAndRestrictedItemsIndependently() throws Exception {
+        String token = mintToken("2fa-user-" + UUID.randomUUID() + "@example.com", List.of("USER"));
+        initProfile(token);
+
+        // Create a vault item before enabling 2FA
+        MvcResult createRes = mockMvc.perform(post("/api/v1/vault")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(48),
+                                "iv", b64(12),
+                                "category", "login"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String itemId = objectMapper.readTree(createRes.getResponse().getContentAsString())
+                .get("id").asText();
+
+        // Layer 1: Setup & Enable Global Vault 2FA
+        MvcResult setupRes = mockMvc.perform(post("/api/v1/security/2fa/setup")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        String globalSecret = objectMapper.readTree(setupRes.getResponse().getContentAsString())
+                .get("secret").asText();
+        String globalCode = totpService.generateCurrentCode(globalSecret);
+
+        MvcResult enableRes = mockMvc.perform(post("/api/v1/security/2fa/enable")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("code", globalCode))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.recoveryCodes.length()").value(8))
+                .andReturn();
+        JsonNode enableJson = objectMapper.readTree(enableRes.getResponse().getContentAsString());
+        String global2faToken = enableJson.get("vault2faToken").asText();
+        String firstRecoveryCode = enableJson.get("recoveryCodes").get(0).asText();
+
+        // Vault MUST reject access without X-Vault-2FA-Token (403 VAULT_2FA_REQUIRED)
+        mockMvc.perform(get("/api/v1/vault")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("VAULT_2FA_REQUIRED"));
+
+        // Replay of the same 30s TOTP code is rejected
+        mockMvc.perform(post("/api/v1/security/2fa/verify")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("code", globalCode))))
+                .andExpect(status().isBadRequest());
+
+        // Single-use recovery code works and decrements remaining count from 8 -> 7
+        mockMvc.perform(post("/api/v1/security/2fa/verify")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("code", firstRecoveryCode))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true))
+                .andExpect(jsonPath("$.usedRecoveryCode").value(true))
+                .andExpect(jsonPath("$.recoveryCodesRemaining").value(7));
+
+        // Same recovery code cannot be reused
+        mockMvc.perform(post("/api/v1/security/2fa/verify")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("code", firstRecoveryCode))))
+                .andExpect(status().isBadRequest());
+
+        // With valid X-Vault-2FA-Token, vault access succeeds
+        mockMvc.perform(get("/api/v1/vault")
+                        .header("Authorization", "Bearer " + token)
+                        .header("X-Vault-2FA-Token", global2faToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(itemId));
+
+        // Layer 2: Setup & Enable Dedicated Per-Item 2FA on the restricted item
+        MvcResult itemSetupRes = mockMvc.perform(post("/api/v1/vault/" + itemId + "/totp/setup")
+                        .header("Authorization", "Bearer " + token)
+                        .header("X-Vault-2FA-Token", global2faToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("label", "Root SSH"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String itemSecret = objectMapper.readTree(itemSetupRes.getResponse().getContentAsString())
+                .get("secret").asText();
+        assertThat(itemSecret).isNotEqualTo(globalSecret);
+
+        String itemCode = totpService.generateCurrentCode(itemSecret);
+        mockMvc.perform(post("/api/v1/vault/" + itemId + "/totp/enable")
+                        .header("Authorization", "Bearer " + token)
+                        .header("X-Vault-2FA-Token", global2faToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("code", itemCode))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isRestricted").value(true))
+                .andExpect(jsonPath("$.itemTotpEnabled").value(true))
+                .andExpect(jsonPath("$.itemTotpLabel").value("Root SSH"));
+
+        // Global 2FA code MUST NOT unlock a dedicated item-2FA restricted item
+        mockMvc.perform(put("/api/v1/vault/" + itemId + "/restriction")
+                        .header("Authorization", "Bearer " + token)
+                        .header("X-Vault-2FA-Token", global2faToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "restricted", false,
+                                "code", globalCode
+                        ))))
+                .andExpect(status().isBadRequest());
     }
 }
