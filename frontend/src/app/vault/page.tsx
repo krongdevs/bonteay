@@ -63,6 +63,7 @@ import {
 } from '@/components/FolderManagerDialogs';
 import { ImportPasswordsDialog } from '@/components/ImportPasswordsDialog';
 import { PasswordGeneratorPanel } from '@/components/PasswordGeneratorPanel';
+import { TotpCodeWidget } from '@/components/TotpCodeWidget';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useVault } from '@/lib/vault';
@@ -1004,6 +1005,9 @@ export default function VaultDashboardPage() {
                             {item.itemTotpEnabled && (
                               <Badge variant="default">Item 2FA</Badge>
                             )}
+                            {item.secret.totp?.secret && (
+                              <Badge variant="success">TOTP</Badge>
+                            )}
                             {isWeak && <Badge variant="destructive">Weak</Badge>}
                             {isReused && <Badge variant="warning">Reused</Badge>}
                             {item.decryptionError && (
@@ -1090,43 +1094,56 @@ export default function VaultDashboardPage() {
                           >
                             <span>Download ({formatBytes(item.secret.attachment.size)})</span>
                           </Button>
-                        ) : item.secret.password ? (
-                          <div className="flex items-center gap-1.5">
-                            <code className="rounded bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
-                              {revealed ? item.secret.password : '••••••••••••'}
-                            </code>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              onClick={() => toggleReveal(item)}
-                              title={
-                                revealed
-                                  ? 'Hide secret'
-                                  : needsStepUpForSecret(item)
-                                  ? 'Verify 2FA to reveal secret'
-                                  : 'Show secret'
-                              }
-                            >
-                              {revealed ? (
-                                <EyeOff className="h-3.5 w-3.5" />
-                              ) : (
-                                <Eye className="h-3.5 w-3.5" />
-                              )}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              onClick={() => handleCopySecret(item)}
-                              title={
-                                needsStepUpForSecret(item)
-                                  ? 'Verify 2FA to copy secret'
-                                  : 'Copy secret (auto-clears in 30s)'
-                              }
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                            </Button>
+                        ) : item.secret.password || item.secret.totp?.secret ? (
+                          <div className="flex flex-col items-start gap-1.5">
+                            {item.secret.password && (
+                              <div className="flex items-center gap-1.5">
+                                <code className="rounded bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
+                                  {revealed ? item.secret.password : '••••••••••••'}
+                                </code>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  onClick={() => toggleReveal(item)}
+                                  title={
+                                    revealed
+                                      ? 'Hide secret'
+                                      : needsStepUpForSecret(item)
+                                      ? 'Verify 2FA to reveal secret'
+                                      : 'Show secret'
+                                  }
+                                >
+                                  {revealed ? (
+                                    <EyeOff className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Eye className="h-3.5 w-3.5" />
+                                  )}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  onClick={() => handleCopySecret(item)}
+                                  title={
+                                    needsStepUpForSecret(item)
+                                      ? 'Verify 2FA to copy secret'
+                                      : 'Copy secret (auto-clears in 30s)'
+                                  }
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            )}
+                            {item.secret.totp?.secret && (
+                              <TotpCodeWidget
+                                config={item.secret.totp}
+                                compact
+                                masked={needsStepUpForSecret(item)}
+                                onRequestUnlock={() => setStepUpState({ item, action: 'reveal' })}
+                                label={`${item.secret.title} 2FA Code`}
+                              />
+                            )}
                           </div>
                         ) : (
                           <span className="text-muted-foreground">—</span>

@@ -16,7 +16,15 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { useVault } from '@/lib/vault';
-import type { DecryptedVaultItem, EncryptedAttachment, VaultCategory, VaultItemSecret } from '@/lib/types';
+import type {
+  DecryptedVaultItem,
+  EncryptedAttachment,
+  VaultCategory,
+  VaultItemSecret,
+  VaultTotpConfig,
+} from '@/lib/types';
+import { TotpCodeWidget } from '@/components/TotpCodeWidget';
+import { AddTwoFactorDialog } from '@/components/AddTwoFactorDialog';
 import {
   MAX_ATTACHMENT_BYTES,
   RECORD_TYPES,
@@ -67,6 +75,12 @@ export function VaultItemForm({
   const [attachment, setAttachment] = React.useState<EncryptedAttachment | null>(
     initialItem?.secret.attachment ?? null
   );
+  // Built-in Keeper-style per-record TOTP authenticator
+  const [totpConfig, setTotpConfig] = React.useState<VaultTotpConfig | null>(
+    initialItem?.secret.totp ?? null
+  );
+  const [totpDialogOpen, setTotpDialogOpen] = React.useState(false);
+  const [totpSaving, setTotpSaving] = React.useState(false);
   const [revealedKeys, setRevealedKeys] = React.useState<Set<string>>(new Set());
   const [isRestricted, setIsRestricted] = React.useState(initialItem?.isRestricted ?? false);
   const [submitting, setSubmitting] = React.useState(false);
@@ -154,6 +168,41 @@ export function VaultItemForm({
     setRevealedKeys((prev) => new Set(prev).add(targetKey));
   };
 
+  const persistTotpOnEdit = React.useCallback(
+    async (nextTotp: VaultTotpConfig | null) => {
+      if (mode !== 'edit' || !initialItem) return;
+      setTotpSaving(true);
+      setError(null);
+      try {
+        await updateItem(
+          initialItem.id,
+          initialItem.category,
+          {
+            ...initialItem.secret,
+            totp: nextTotp ?? undefined,
+          },
+          initialItem.itemTotpEnabled ? true : initialItem.isRestricted,
+          initialItem.folderId ?? null
+        );
+        notify(
+          nextTotp
+            ? 'Two-Factor Code encrypted & saved to this record'
+            : 'Two-Factor Code removed & saved',
+          'success'
+        );
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? `Failed to auto-save 2FA code: ${err.message}. Click "Re-Encrypt & Save" below to retry.`
+            : 'Failed to auto-save 2FA code. Click "Re-Encrypt & Save" below to retry.'
+        );
+      } finally {
+        setTotpSaving(false);
+      }
+    },
+    [mode, initialItem, updateItem, notify]
+  );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -205,6 +254,7 @@ export function VaultItemForm({
         notes: coreNotes,
         fields: cleanedFields,
         attachment: attachment ?? undefined,
+        totp: totpConfig ?? undefined,
       };
 
       if (mode === 'create') {
@@ -371,6 +421,7 @@ export function VaultItemForm({
   };
 
   return (
+    <>
     <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-5 xl:grid-cols-3">
       <div className="space-y-5 xl:col-span-2">
         <Card>
@@ -529,6 +580,61 @@ export function VaultItemForm({
                 </div>
               )}
 
+              {/* Built-In Per-Record Two-Factor Code (Keeper-style: QR Scan / Upload / Manual) */}
+              <div className="space-y-2 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label>Two-Factor Code</Label>
+                  {totpSaving ? (
+                    <span className="font-mono text-[11px] text-cyan-600 dark:text-cyan-400">
+                      Encrypting &amp; saving…
+                    </span>
+                  ) : mode === 'create' && totpConfig ? (
+                    <span className="font-mono text-[11px] text-amber-600 dark:text-amber-400">
+                      Pending — click Encrypt &amp; Save below
+                    </span>
+                  ) : mode === 'edit' && totpConfig && initialItem?.secret.totp ? (
+                    <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                      Encrypted &amp; saved
+                    </span>
+                  ) : null}
+                </div>
+                {totpConfig ? (
+                  <TotpCodeWidget
+                    config={totpConfig}
+                    label="Two-Factor Code"
+                    onEdit={() => setTotpDialogOpen(true)}
+                    onRemove={() => {
+                      setTotpConfig(null);
+                      if (mode === 'edit' && initialItem) {
+                        void persistTotpOnEdit(null);
+                      } else {
+                        notify('Two-Factor Code removed', 'default');
+                      }
+                    }}
+                  />
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-border bg-muted/20 px-4 py-3">
+                    <div className="space-y-0.5">
+                      <div className="text-sm font-medium text-foreground">
+                        Add your Google, GitHub, or AWS 2FA here
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Scan a QR code, upload a QR screenshot, or enter a secret key manually.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setTotpDialogOpen(true)}
+                    >
+                      <ShieldCheck className="h-4 w-4 text-primary" />
+                      <span>Add Two-Factor Code</span>
+                    </Button>
+                  </div>
+                )}
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-muted/25 p-3">
                   <input
@@ -608,5 +714,22 @@ export function VaultItemForm({
         </Card>
       </div>
     </form>
+
+    <AddTwoFactorDialog
+      open={totpDialogOpen}
+      onOpenChange={setTotpDialogOpen}
+      initialConfig={totpConfig}
+      defaultIssuer={title}
+      defaultAccount={fields.username || fields.email || fields.licensedEmail || ''}
+      onAdd={(cfg) => {
+        setTotpConfig(cfg);
+        if (mode === 'edit' && initialItem) {
+          void persistTotpOnEdit(cfg);
+        } else {
+          notify('Two-Factor Code attached — click Encrypt & Save to persist', 'success');
+        }
+      }}
+    />
+    </>
   );
 }

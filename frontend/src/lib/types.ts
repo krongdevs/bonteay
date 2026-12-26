@@ -28,6 +28,16 @@ export interface EncryptedAttachment {
   dataBase64: string;
 }
 
+export interface VaultTotpConfig {
+  /** Base32 TOTP secret (encrypted strictly inside AES-256-GCM vault payload) */
+  secret: string;
+  issuer?: string;
+  label?: string;
+  digits?: 6 | 8;
+  period?: number;
+  algorithm?: 'SHA-1' | 'SHA-256' | 'SHA-512';
+}
+
 export interface VaultItemSecret {
   title: string;
   username: string;
@@ -38,6 +48,8 @@ export interface VaultItemSecret {
   fields?: Record<string, string>;
   /** Optional encrypted file or photo attachment (max 1.5 MB raw) */
   attachment?: EncryptedAttachment | null;
+  /** Optional built-in Keeper-style per-record TOTP authenticator (client-side zero-knowledge) */
+  totp?: VaultTotpConfig | null;
 }
 
 export interface EncryptedVaultItemDto {

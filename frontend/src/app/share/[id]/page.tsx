@@ -31,6 +31,7 @@ import {
   sanitizeExternalUrl,
 } from '@/lib/security';
 import { downloadAttachment, formatBytes } from '@/lib/recordTypes';
+import { TotpCodeWidget } from '@/components/TotpCodeWidget';
 import type { VaultItemSecret } from '@/lib/types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button, buttonClasses } from '@/components/ui/button';
@@ -472,6 +473,23 @@ export default function PublicShareViewerPage() {
                       screenshots. Copied clipboard clears automatically after 30 seconds.
                     </p>
                   )}
+                </div>
+              )}
+
+              {secret.totp?.secret && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-medium text-muted-foreground">
+                      Built-in 2FA Code (TOTP)
+                    </div>
+                    {!allowReveal && <Badge variant="success">Copy-Only Mode</Badge>}
+                  </div>
+                  <TotpCodeWidget
+                    config={secret.totp}
+                    masked={!allowReveal}
+                    allowCopyWhenMasked
+                    label="Shared 2FA Code"
+                  />
                 </div>
               )}
 
