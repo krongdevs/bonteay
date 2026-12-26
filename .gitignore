@@ -37,6 +37,11 @@ frontend/.turbo/
 frontend/next-env.d.ts
 *.tsbuildinfo
 
+# Python Scanner
+scanner/.venv/
+__pycache__/
+*.py[cod]
+
 # Misc
 tmp/
 dist/
