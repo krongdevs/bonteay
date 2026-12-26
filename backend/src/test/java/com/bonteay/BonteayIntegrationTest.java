@@ -636,4 +636,24 @@ class BonteayIntegrationTest {
                         ))))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void totpRejectsExpiredAndFutureCodesByDefault() {
+        String secret = totpService.generateBase32Secret();
+        byte[] secretBytes = com.bonteay.service.TotpService.base32Decode(secret);
+        long currentStep = Instant.now().getEpochSecond() / com.bonteay.service.TotpService.PERIOD_SECONDS;
+
+        String expiredCode = totpService.generateTotpAtStep(secretBytes, currentStep - 1);
+        String currentCode = totpService.generateTotpAtStep(secretBytes, currentStep);
+        String futureCode = totpService.generateTotpAtStep(secretBytes, currentStep + 1);
+
+        // Strict window (drift-windows = 0): expired and future codes must be rejected
+        assertThat(totpService.verifyCode(secret, expiredCode, null)).isNull();
+        assertThat(totpService.verifyCode(secret, futureCode, null)).isNull();
+
+        // Current code succeeds once and cannot be replayed
+        Long matched = totpService.verifyCode(secret, currentCode, null);
+        assertThat(matched).isEqualTo(currentStep);
+        assertThat(totpService.verifyCode(secret, currentCode, matched)).isNull();
+    }
 }

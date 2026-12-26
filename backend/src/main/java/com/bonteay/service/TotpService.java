@@ -40,7 +40,7 @@ public class TotpService {
     public static final String ISSUER = "Bonteay";
     public static final int DIGITS = 6;
     public static final int PERIOD_SECONDS = 30;
-    public static final int DRIFT_WINDOWS = 1;
+    public static final int DRIFT_WINDOWS = 0;
     public static final int GLOBAL_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
     public static final int ITEM_TOKEN_TTL_SECONDS = 60;        // 60 seconds
     private static final int MAX_FAILED_ATTEMPTS = 5;
@@ -54,6 +54,9 @@ public class TotpService {
 
     @Value("${bonteay.security.totp.encryption-key:}")
     private String configuredEncryptionKey;
+
+    @Value("${bonteay.security.totp.drift-windows:0}")
+    private int driftWindows = DRIFT_WINDOWS;
 
     @Value("${bonteay.security.totp.key-file:./data/.totp.key}")
     private String keyFilePath;
@@ -175,9 +178,10 @@ public class TotpService {
     // --- RFC 6238 Verification & Replay Protection ---
 
     /**
-     * Verifies a 6-digit TOTP code against a Base32 secret with ±1 step drift window
-     * and replay protection against `lastUsedStep`.
-     * Returns the matched time step when valid, or null if invalid / replayed.
+     * Verifies a 6-digit TOTP code against a Base32 secret using the configured drift window
+     * (default 0 = strict current 30s step only; expired and future codes are rejected)
+     * plus replay protection against `lastUsedStep`.
+     * Returns the matched time step when valid, or null if invalid / expired / replayed.
      */
     public Long verifyCode(String base32Secret, String submittedCode, Long lastUsedStep) {
         if (submittedCode == null) return null;
@@ -187,8 +191,9 @@ public class TotpService {
         }
         byte[] keyBytes = base32Decode(base32Secret);
         long currentStep = Instant.now().getEpochSecond() / PERIOD_SECONDS;
+        int window = Math.max(0, Math.min(1, driftWindows));
 
-        for (int delta = -DRIFT_WINDOWS; delta <= DRIFT_WINDOWS; delta++) {
+        for (int delta = -window; delta <= window; delta++) {
             long step = currentStep + delta;
             if (lastUsedStep != null && step <= lastUsedStep) {
                 continue;
