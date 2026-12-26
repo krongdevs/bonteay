@@ -38,6 +38,7 @@ const ACTION_FILTERS: Array<{ value: AuditAction | ''; label: string }> = [
   { value: 'CREATE_FOLDER', label: 'Create Folder' },
   { value: 'SHARE_FOLDER', label: 'Share Folder' },
   { value: 'IMPORT_ITEMS', label: 'Import Items' },
+  { value: 'SCAN_FILE', label: 'Scan File' },
 ];
 
 const PAGE_SIZE = 15;
@@ -48,7 +49,7 @@ function ActionBadge({ action }: { action: AuditAction }) {
       ? 'destructive'
       : action === 'CREATE_SHARE' || action === 'CONSUME_SHARE' || action === 'SHARE_FOLDER'
       ? 'warning'
-      : action === 'INIT_VAULT' || action === 'IMPORT_ITEMS'
+      : action === 'INIT_VAULT' || action === 'IMPORT_ITEMS' || action === 'SCAN_FILE'
       ? 'success'
       : 'default';
   return <Badge variant={variant}>{action}</Badge>;

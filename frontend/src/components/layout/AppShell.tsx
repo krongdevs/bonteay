@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ShieldCheck,
+  ShieldAlert,
   KeyRound,
   Share2,
   ScrollText,
@@ -27,6 +28,7 @@ import { cn } from '@/lib/utils';
 const NAV_ITEMS = [
   { href: '/vault', label: 'Vault', icon: KeyRound },
   { href: '/shares', label: 'Active Shares', icon: Share2 },
+  { href: '/scanner', label: 'File Scanner', icon: ShieldAlert },
   { href: '/security', label: 'Security & 2FA', icon: ShieldCheck },
   { href: '/audit', label: 'Audit Logs', icon: ScrollText },
 ];

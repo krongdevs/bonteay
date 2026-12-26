@@ -224,7 +224,58 @@ export type AuditAction =
   | 'UPDATE_FOLDER'
   | 'DELETE_FOLDER'
   | 'SHARE_FOLDER'
-  | 'IMPORT_ITEMS';
+  | 'IMPORT_ITEMS'
+  | 'SCAN_FILE';
+
+export type ScanSeverity = 'INFO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+export type ScanVerdict = 'SAFE' | 'CAUTION' | 'SUSPICIOUS' | 'MALICIOUS';
+
+export interface ScannerStatusDto {
+  enabled: boolean;
+  online: boolean;
+  version: string;
+  engines: string[];
+  maxFileBytes: number;
+}
+
+export interface ScanFindingDto {
+  code: string;
+  severity: ScanSeverity;
+  title: string;
+  titleKm: string;
+  detail: string;
+  detailKm: string;
+  recommendation: string;
+  recommendationKm: string;
+  scoreImpact: number;
+}
+
+export interface ArchiveEntryDto {
+  name: string;
+  size: number;
+  compressedSize: number;
+  isEncrypted: boolean;
+  isDangerous: boolean;
+  reason: string;
+}
+
+export interface ScanReportDto {
+  filename: string;
+  sizeBytes: number;
+  sha256: string;
+  detectedType: string;
+  detectedMime: string;
+  entropy: number;
+  riskScore: number;
+  verdict: ScanVerdict;
+  summary: string;
+  summaryKm: string;
+  scannerVersion: string;
+  enginesUsed: string[];
+  findings: ScanFindingDto[];
+  archiveEntries: ArchiveEntryDto[];
+  scanDurationMs: number;
+}
 
 export interface AuditLogDto {
   id: string;

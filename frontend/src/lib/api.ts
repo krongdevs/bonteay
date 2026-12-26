@@ -14,6 +14,8 @@ import type {
   ItemTotpVerifyDto,
   PagedAuditResponseDto,
   ProfileResponseDto,
+  ScanReportDto,
+  ScannerStatusDto,
   ShareSummaryDto,
   TotpEnableDto,
   TotpSetupDto,
@@ -48,7 +50,8 @@ async function request<T>(
   vault2faToken?: string | null
 ): Promise<T> {
   const headers = new Headers(options.headers);
-  if (options.body && !headers.has('Content-Type')) {
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (options.body && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   if (token) {
@@ -377,5 +380,15 @@ export const api = {
       size: String(params.size),
     });
     return request<PagedAuditResponseDto>(`/api/v1/audit/admin?${qs.toString()}`, {}, token);
+  },
+
+  // Python Malware & Spoofed-File Scanner
+  getScannerStatus: (token: string) =>
+    request<ScannerStatusDto>('/api/v1/scanner/status', {}, token),
+
+  scanFile: (token: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return request<ScanReportDto>('/api/v1/scanner/scan', { method: 'POST', body: form }, token);
   },
 };

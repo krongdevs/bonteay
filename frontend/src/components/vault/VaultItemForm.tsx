@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   ShieldCheck,
+  ShieldAlert,
   Save,
   Lock,
   Upload,
@@ -15,14 +16,18 @@ import {
   ChevronDown,
   Paperclip,
 } from 'lucide-react';
+import { useAuth } from '@/lib/auth';
+import { api } from '@/lib/api';
 import { useVault } from '@/lib/vault';
 import type {
   DecryptedVaultItem,
   EncryptedAttachment,
+  ScanReportDto,
   VaultCategory,
   VaultItemSecret,
   VaultTotpConfig,
 } from '@/lib/types';
+import { Badge } from '@/components/ui/badge';
 import { TotpCodeWidget } from '@/components/security/TotpCodeWidget';
 import { AddTwoFactorDialog } from '@/components/security/AddTwoFactorDialog';
 import {
@@ -83,8 +88,37 @@ export function VaultItemForm({
   const [totpSaving, setTotpSaving] = React.useState(false);
   const [revealedKeys, setRevealedKeys] = React.useState<Set<string>>(new Set());
   const [isRestricted, setIsRestricted] = React.useState(initialItem?.isRestricted ?? false);
+  const [scanningAttachment, setScanningAttachment] = React.useState(false);
+  const [attachmentScanReport, setAttachmentScanReport] = React.useState<ScanReportDto | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const { session } = useAuth();
+
+  const handleScanAttachment = async (target: EncryptedAttachment) => {
+    if (!session?.accessToken) return;
+    setScanningAttachment(true);
+    try {
+      const binary = atob(target.dataBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const file = new File([bytes], target.name, {
+        type: target.mimeType || 'application/octet-stream',
+      });
+      const report = await api.scanFile(session.accessToken, file);
+      setAttachmentScanReport(report);
+      if (report.verdict === 'MALICIOUS') {
+        notify(`Warning: ${target.name} flagged as MALICIOUS (${report.riskScore}/100)!`, 'error');
+      } else if (report.verdict === 'SUSPICIOUS') {
+        notify(`Warning: ${target.name} flagged as SUSPICIOUS (${report.riskScore}/100)`, 'default');
+      } else {
+        notify(`Scan passed: ${report.verdict} (${report.riskScore}/100)`, 'success');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to scan attachment', 'error');
+    } finally {
+      setScanningAttachment(false);
+    }
+  };
 
   const activeDef = getRecordTypeDef(category);
   const ActiveIcon = activeDef.icon;
@@ -316,6 +350,17 @@ export function VaultItemForm({
                     type="button"
                     size="sm"
                     variant="outline"
+                    disabled={scanningAttachment}
+                    onClick={() => void handleScanAttachment(attachment)}
+                    title="Optional safety scan via local Python core before encrypting"
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    <span>{scanningAttachment ? 'Scanning...' : 'Scan'}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
                     onClick={() => downloadAttachment(attachment)}
                   >
                     <Download className="h-3.5 w-3.5" />
@@ -325,13 +370,47 @@ export function VaultItemForm({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    onClick={() => setAttachment(null)}
+                    onClick={() => {
+                      setAttachment(null);
+                      setAttachmentScanReport(null);
+                    }}
                     className="text-destructive hover:bg-destructive/10"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 </div>
               </div>
+              {attachmentScanReport && (
+                <div
+                  className={cn(
+                    'flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs',
+                    attachmentScanReport.verdict === 'MALICIOUS'
+                      ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200'
+                      : attachmentScanReport.verdict === 'SUSPICIOUS' ||
+                        attachmentScanReport.verdict === 'CAUTION'
+                      ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-200'
+                      : 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/35 dark:text-emerald-200'
+                  )}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Badge
+                      variant={
+                        attachmentScanReport.verdict === 'MALICIOUS'
+                          ? 'destructive'
+                          : attachmentScanReport.verdict === 'SAFE'
+                          ? 'success'
+                          : 'warning'
+                      }
+                    >
+                      {attachmentScanReport.verdict} {attachmentScanReport.riskScore}/100
+                    </Badge>
+                    <span className="truncate">{attachmentScanReport.summaryKm}</span>
+                  </div>
+                  <Link href="/scanner" className="shrink-0 font-medium underline">
+                    Full Scanner
+                  </Link>
+                </div>
+              )}
               {isImage && (
                 <img
                   src={`data:${attachment.mimeType};base64,${attachment.dataBase64}`}
