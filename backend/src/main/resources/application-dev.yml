@@ -22,6 +22,11 @@ spring:
     enabled: true
     locations: classpath:db/migration/sqlite
 
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 26MB
+
   # Disable strict issuer-uri auto-config in dev so backend boots offline without reaching auth.thecapy.org.
   # DevSecurityConfig handles both optional live AngkorGate JWKS validation and local HS256 dev tokens.
   autoconfigure:
@@ -42,6 +47,12 @@ bonteay:
       # Set to live AngkorGate issuer (e.g. https://auth.thecapy.org or http://localhost:8080/oidc) when testing real SSO
       issuer-uri: ${OIDC_ISSUER_URI:}
       jwk-set-uri: ${OIDC_JWKS_URI:}
+  scanner:
+    enabled: ${SCANNER_ENABLED:true}
+    base-url: ${SCANNER_BASE_URL:http://127.0.0.1:8082}
+    internal-token: ${SCANNER_INTERNAL_TOKEN:}
+    timeout-seconds: ${SCANNER_TIMEOUT_SECONDS:15}
+    max-file-bytes: ${SCANNER_MAX_FILE_BYTES:26214400}
 
 logging:
   level:

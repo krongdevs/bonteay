@@ -21,5 +21,6 @@ public enum AuditAction {
     UPDATE_FOLDER,
     DELETE_FOLDER,
     SHARE_FOLDER,
-    IMPORT_ITEMS
+    IMPORT_ITEMS,
+    SCAN_FILE
 }

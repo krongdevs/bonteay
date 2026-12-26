@@ -656,4 +656,41 @@ class BonteayIntegrationTest {
         assertThat(matched).isEqualTo(currentStep);
         assertThat(totpService.verifyCode(secret, currentCode, matched)).isNull();
     }
+
+    @Test
+    void scannerEndpointsRequireAuthAndHandleOfflineGracefully() throws Exception {
+        // Unauthenticated requests rejected
+        mockMvc.perform(get("/api/v1/scanner/status")).andExpect(status().isUnauthorized());
+
+        String token = mintToken("scanner-" + UUID.randomUUID() + "@example.com", List.of("USER"));
+        initProfile(token);
+
+        // Status reports enabled (offline in isolated test without Python daemon running)
+        mockMvc.perform(get("/api/v1/scanner/status")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.maxFileBytes").value(26_214_400));
+
+        // Empty file rejected with 400
+        org.springframework.mock.web.MockMultipartFile emptyFile =
+                new org.springframework.mock.web.MockMultipartFile(
+                        "file", "empty.txt", "text/plain", new byte[0]);
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .multipart("/api/v1/scanner/scan")
+                        .file(emptyFile)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+
+        // Non-empty file returns 503 SCANNER_UNAVAILABLE when Python core is offline
+        org.springframework.mock.web.MockMultipartFile sample =
+                new org.springframework.mock.web.MockMultipartFile(
+                        "file", "invoice.exe", "application/octet-stream", "MZtest".getBytes());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .multipart("/api/v1/scanner/scan")
+                        .file(sample)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("SCANNER_UNAVAILABLE"));
+    }
 }

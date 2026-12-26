@@ -30,6 +30,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Value("${bonteay.rate-limit.sensitive-write-per-minute:20}")
     private int sensitiveWriteLimit;
 
+    @Value("${bonteay.rate-limit.scan-per-minute:15}")
+    private int scanLimit;
+
     @Value("${bonteay.rate-limit.default-per-minute:120}")
     private int defaultLimit;
 
@@ -60,11 +63,17 @@ public class RateLimitFilter extends OncePerRequestFilter {
                         || path.matches("^/api/v1/vault/[^/]+/totp/.*$")
         );
 
+        boolean isScanWrite = "POST".equalsIgnoreCase(method)
+                && path.equals("/api/v1/scanner/scan");
+
         String bucketPrefix;
         int limit;
         if (isPublicShareRead) {
             bucketPrefix = "share:";
             limit = shareReadLimit;
+        } else if (isScanWrite) {
+            bucketPrefix = "scan:";
+            limit = scanLimit;
         } else if (isSensitiveWrite) {
             bucketPrefix = "write:";
             limit = sensitiveWriteLimit;
