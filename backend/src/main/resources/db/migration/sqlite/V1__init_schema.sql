@@ -1,4 +1,4 @@
--- Bonteay SQLite initial schema (Dev mode — Zero-Knowledge)
+-- AngkorVault SQLite initial schema (Dev mode — Zero-Knowledge)
 -- No Master Password hash or plaintext vault data is ever stored here.
 
 CREATE TABLE vault_profiles (

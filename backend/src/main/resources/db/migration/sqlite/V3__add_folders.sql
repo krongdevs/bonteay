@@ -1,4 +1,4 @@
--- Bonteay SQLite V3: Encrypted Folders, Subfolders, and Shared Folder Members
+-- AngkorVault SQLite V3: Encrypted Folders, Subfolders, and Shared Folder Members
 -- Folder names are AES-256-GCM encrypted client-side (zero-knowledge).
 
 CREATE TABLE vault_folders (
