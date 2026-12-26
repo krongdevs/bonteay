@@ -266,7 +266,7 @@ export default function FileStorePage() {
         <PageHeader
           icon={<FolderOpen className="h-6 w-6" />}
           title="File Store"
-          subtitle="ឃ្លាំងឯកសារដាច់ដោយឡែកផ្ទាល់ខ្លួនរបស់អ្នក — ត្រូវបាន encrypt AES-256-GCM លើ disk និងបែងចែកតាម folder របស់ user នីមួយៗ។"
+          subtitle="Your isolated private file storage — encrypted with AES-256-GCM at rest inside your own user directory."
           actions={
             <>
               <input
@@ -293,7 +293,7 @@ export default function FileStorePage() {
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="space-y-0.5 leading-snug">
             <div className="font-semibold">
-              ចំណាំសំខាន់៖ ឯកសារទាំងអស់នឹងត្រូវលុបដោយស្វ័យប្រវត្តិក្រោយ 7 ថ្ងៃ (1 សប្តាហ៍)
+              Important Notice: All uploaded files are automatically deleted after 7 days (1 week)
             </div>
             <p className="text-xs text-amber-900/90 dark:text-amber-200/90">
               All files uploaded to <strong>File Store</strong> are permanently deleted after{' '}

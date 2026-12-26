@@ -51,22 +51,10 @@ const EICAR_BYTES =
   'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 
 const TELEGRAM_RED_FLAGS = [
-  {
-    en: 'Never open forwarded executables or scripts: .exe, .bat, .cmd, .scr, .vbs, .js, .ps1, .msi, .apk',
-    km: 'កុំបើក file ផ្ញើតៗដូចជា .exe, .bat, .cmd, .scr, .vbs, .js, .ps1, .msi, .apk',
-  },
-  {
-    en: 'Watch for double-extension lures like "salary.pdf.exe" or disguised names using Unicode RLO.',
-    km: 'ប្រយ័ត្នការបន្លំកន្ទុយពីរជាន់ (ឧ. តារាងប្រាក់ខែ.pdf.exe) ឬ Unicode លាក់កំបាំង។',
-  },
-  {
-    en: 'Be cautious with .zip / .rar archives — especially password-protected ones sent with a password in chat.',
-    km: 'ប្រុងប្រយ័ត្នឯកសារ .zip / .rar ជាពិសេស file ជាប់ password ដែលផ្ញើ kèm លេខសម្ងាត់។',
-  },
-  {
-    en: 'Verify urgent financial/payroll files ("តារាងប្រាក់ខែ", "វិក្កយបត្រ") via a direct phone call.',
-    km: 'ផ្ទៀងផ្ទាត់ឯកសារបន្ទាន់ ឬតារាងប្រាក់ខែ ដោយទូរស័ព្ទសួរអ្នកផ្ញើផ្ទាល់មុននឹងបើក។',
-  },
+  'Never open forwarded executables or scripts: .exe, .bat, .cmd, .scr, .vbs, .js, .ps1, .msi, .apk.',
+  'Watch for double-extension lures like "salary.pdf.exe" or disguised names using Unicode RLO.',
+  'Be cautious with .zip / .rar archives — especially password-protected ones sent with a password in chat.',
+  'Verify urgent financial or payroll files ("salary", "invoice") via a direct phone call before opening.',
 ];
 
 function verdictStyles(verdict: ScanVerdict) {
@@ -239,7 +227,7 @@ export default function FileScannerPage() {
         <PageHeader
           icon={<ShieldAlert className="h-6 w-6" />}
           title="File & Malware Scanner"
-          subtitle="ស្គេនឯកសារការពារមេរោគ និង file ក្លែងបន្លំ (Telegram, .zip, .rar, .exe, .bat, .ps1, .apk) ដោយមិនបើក ឬ run file ឡើយ។"
+          subtitle="Safely scan suspicious or spoofed files (Telegram, .zip, .rar, .exe, .bat, .ps1, .apk) without opening or executing them."
           badges={
             status?.online ? (
               <Badge variant="success">PYTHON CORE v{status.version} ONLINE</Badge>
@@ -367,16 +355,15 @@ export default function FileScannerPage() {
           <Card>
             <CardHeader>
               <CardTitle>Telegram Safety Red Flags</CardTitle>
-              <CardDescription>សញ្ញាគួរឱ្យសង្ស័យ (កុំចុចបើកភ្លាម)</CardDescription>
+              <CardDescription>Warning signs — do not open suspicious files</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-xs leading-snug">
               {TELEGRAM_RED_FLAGS.map((item, idx) => (
                 <div
                   key={idx}
-                  className="rounded-md border border-border bg-muted/30 p-2.5 space-y-1"
+                  className="rounded-md border border-border bg-muted/30 p-2.5 text-foreground"
                 >
-                  <div className="font-medium text-foreground">{item.km}</div>
-                  <div className="text-muted-foreground">{item.en}</div>
+                  {item}
                 </div>
               ))}
             </CardContent>
@@ -414,9 +401,6 @@ export default function FileScannerPage() {
                           )}
                       </div>
                       <p className={cn('text-sm font-medium leading-snug', activeStyle.text)}>
-                        {activeReport.summaryKm}
-                      </p>
-                      <p className="text-xs text-muted-foreground leading-snug">
                         {activeReport.summary}
                       </p>
                     </div>
@@ -535,19 +519,16 @@ export default function FileScannerPage() {
                           <Badge variant={severityVariant(f.severity)}>{f.severity}</Badge>
                         </TableCell>
                         <TableCell>
-                          <div className="font-medium text-foreground leading-snug">{f.titleKm}</div>
-                          <div className="text-xs text-muted-foreground">{f.title}</div>
+                          <div className="font-medium text-foreground leading-snug">{f.title}</div>
                           <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
                             {f.code}
                           </div>
                         </TableCell>
-                        <TableCell className="max-w-sm text-xs">
-                          <div className="text-foreground leading-snug">{f.detailKm}</div>
-                          <div className="mt-0.5 text-muted-foreground">{f.detail}</div>
+                        <TableCell className="max-w-sm text-xs text-foreground leading-snug">
+                          {f.detail}
                         </TableCell>
-                        <TableCell className="max-w-xs text-xs">
-                          <div className="text-foreground leading-snug">{f.recommendationKm}</div>
-                          <div className="mt-0.5 text-muted-foreground">{f.recommendation}</div>
+                        <TableCell className="max-w-xs text-xs text-foreground leading-snug">
+                          {f.recommendation}
                         </TableCell>
                         <TableCell className="text-right font-mono text-xs font-semibold tabular-nums">
                           +{f.scoreImpact}

@@ -404,7 +404,7 @@ export function VaultItemForm({
                     >
                       {attachmentScanReport.verdict} {attachmentScanReport.riskScore}/100
                     </Badge>
-                    <span className="truncate">{attachmentScanReport.summaryKm}</span>
+                    <span className="truncate">{attachmentScanReport.summary}</span>
                   </div>
                   <Link href="/scanner" className="shrink-0 font-medium underline">
                     Full Scanner
