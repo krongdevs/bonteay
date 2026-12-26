@@ -1,4 +1,4 @@
--- AngkorVault SQLite V2: Dual-layer 2FA (Global Vault + Per-Item Restricted 2FA)
+-- Bonteay SQLite V2: Dual-layer 2FA (Global Vault + Per-Item Restricted 2FA)
 -- TOTP secrets are encrypted at rest with AES-256-GCM; recovery codes are SHA-256 hashed.
 
 ALTER TABLE vault_profiles ADD COLUMN totp_enabled BOOLEAN NOT NULL DEFAULT 0;

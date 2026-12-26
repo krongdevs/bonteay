@@ -11,10 +11,10 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.angkorvault</groupId>
-    <artifactId>angkorvault-backend</artifactId>
+    <groupId>com.bonteay</groupId>
+    <artifactId>bonteay-backend</artifactId>
     <version>0.1.0</version>
-    <name>AngkorVault Backend</name>
+    <name>Bonteay Backend</name>
     <description>Zero-Knowledge Password Manager Resource Server integrated with AngkorGate OIDC</description>
 
     <properties>

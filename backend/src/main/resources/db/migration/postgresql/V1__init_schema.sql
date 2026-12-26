@@ -1,4 +1,4 @@
--- AngkorVault PostgreSQL initial schema (Zero-Knowledge)
+-- Bonteay PostgreSQL initial schema (Zero-Knowledge)
 -- No Master Password hash or plaintext vault data is ever stored here.
 
 CREATE TABLE vault_profiles (
