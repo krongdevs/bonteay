@@ -86,7 +86,7 @@ export function parseShareUrl(rawUrl) {
   try {
     parsed = new URL(rawUrl.trim());
   } catch {
-    throw new Error('Enter a valid AngkorVault share URL.');
+    throw new Error('Enter a valid Bonteay share URL.');
   }
   const match = parsed.pathname.match(/\/share\/([0-9a-fA-F-]{36})$/);
   if (!match) {

@@ -7,7 +7,7 @@ const passcodeInput = document.getElementById('passcode');
 const statusEl = document.getElementById('status');
 const submitBtn = document.getElementById('submit-btn');
 
-const STORAGE_KEY = 'angkorvault_ext_api_url';
+const STORAGE_KEY = 'bonteay_ext_api_url';
 
 function setStatus(message, kind) {
   statusEl.textContent = message;

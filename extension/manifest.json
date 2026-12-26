@@ -1,12 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "AngkorVault Zero-Clipboard Autofill",
+  "name": "Bonteay Zero-Clipboard Autofill",
   "version": "1.0.0",
-  "description": "Decrypts AngkorVault one-time shares locally and autofills login forms directly without touching the OS clipboard or showing plaintext passwords.",
+  "description": "Decrypts Bonteay one-time shares locally and autofills login forms directly without touching the OS clipboard or showing plaintext passwords.",
   "permissions": ["activeTab", "scripting", "storage"],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "AngkorVault Autofill"
+    "default_title": "Bonteay Autofill"
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"

@@ -1,6 +1,6 @@
-# AngkorVault Zero-Clipboard Autofill Extension (Manifest V3)
+# Bonteay Zero-Clipboard Autofill Extension (Manifest V3)
 
-Decrypts AngkorVault one-time share links locally in popup memory and injects username/password directly into the matching login tab **without writing to the OS clipboard** or rendering plaintext on screen.
+Decrypts Bonteay one-time share links locally in popup memory and injects username/password directly into the matching login tab **without writing to the OS clipboard** or rendering plaintext on screen.
 
 ## Security Design
 
@@ -15,6 +15,6 @@ Decrypts AngkorVault one-time share links locally in popup memory and injects us
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select this `extension/` folder.
 4. Open the target website login page (e.g., `https://accounts.google.com`).
-5. Click the **AngkorVault Autofill** extension icon, paste the share URL (`http://localhost:3000/share/{id}#{key}`), enter the passcode if set, and click **Decrypt & Autofill Active Tab**.
+5. Click the **Bonteay Autofill** extension icon, paste the share URL (`http://localhost:3000/share/{id}#{key}`), enter the passcode if set, and click **Decrypt & Autofill Active Tab**.
 
 > **Note:** For production API domains, add the API origin to `CORS_ALLOWED_ORIGINS` (or extend `host_permissions` in `manifest.json` with your exact API HTTPS origin).
