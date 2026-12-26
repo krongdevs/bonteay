@@ -82,26 +82,56 @@ export function TotpCodeWidget({
   const [copied, setCopied] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  const lastCodeRef = React.useRef<string | null>(null);
+
   React.useEffect(() => {
     let alive = true;
+    let timerId: number | null = null;
+
+    const scheduleNext = () => {
+      if (!alive) return;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+      // Align ticks right after each exact wall-clock second boundary so expired codes flip immediately.
+      const delayMs = 1000 - (Date.now() % 1000) + 15;
+      timerId = window.setTimeout(() => void tick(), delayMs);
+    };
+
     const tick = async () => {
       try {
         const next = await generateTotpCode(config);
-        if (alive) {
-          setResult(next);
-          setError(null);
+        if (!alive) return;
+        if (lastCodeRef.current !== null && lastCodeRef.current !== next.code) {
+          setCopied(false);
         }
+        lastCodeRef.current = next.code;
+        setResult(next);
+        setError(null);
       } catch (err) {
-        if (alive) {
-          setError(err instanceof Error ? err.message : 'Invalid TOTP secret');
-        }
+        if (!alive) return;
+        setError(err instanceof Error ? err.message : 'Invalid TOTP secret');
+      } finally {
+        scheduleNext();
       }
     };
+
+    const handleWake = () => {
+      if (document.visibilityState === 'visible') {
+        void tick();
+      }
+    };
+
     void tick();
-    const id = window.setInterval(() => void tick(), 1000);
+    document.addEventListener('visibilitychange', handleWake);
+    window.addEventListener('focus', handleWake);
     return () => {
       alive = false;
-      window.clearInterval(id);
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+      document.removeEventListener('visibilitychange', handleWake);
+      window.removeEventListener('focus', handleWake);
     };
   }, [config]);
 
@@ -111,12 +141,18 @@ export function TotpCodeWidget({
       onRequestUnlock();
       return;
     }
-    await copySecretWithAutoClear(result.code, CLIPBOARD_CLEAR_MS, () => {
-      notify(`${label} cleared from clipboard`, 'default');
+    // Recompute fresh right at click time so a code crossing its 30s boundary is never copied stale.
+    const fresh = await generateTotpCode(config);
+    lastCodeRef.current = fresh.code;
+    setResult(fresh);
+    const clearAfterMs = Math.min(CLIPBOARD_CLEAR_MS, Math.max(1, fresh.remainingSeconds) * 1000);
+    const clearAfterSec = Math.round(clearAfterMs / 1000);
+    await copySecretWithAutoClear(fresh.code, clearAfterMs, () => {
+      notify(`${label} expired & cleared from clipboard`, 'default');
     });
     setCopied(true);
-    notify(`${label} copied (auto-clears in 30s)`, 'success');
-    window.setTimeout(() => setCopied(false), 1800);
+    notify(`${label} copied (auto-clears in ${clearAfterSec}s)`, 'success');
+    window.setTimeout(() => setCopied(false), Math.min(1800, clearAfterMs));
   };
 
   if (error) {
