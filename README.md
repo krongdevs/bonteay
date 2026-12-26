@@ -98,4 +98,15 @@ cd backend && mvn test
 
 # Frontend TypeScript & production build
 cd frontend && npx tsc --noEmit && npm run build
+
+# Python Malware & Spoofed-File Scanner unit tests (pure stdlib)
+cd scanner && python3 -m unittest discover -s tests -v
 ```
+
+## Python File Scanner (`scanner/`)
+
+Offline static-analysis microservice (`127.0.0.1:8082`, authenticated via ephemeral `X-Scanner-Token`) protecting users from suspicious/disguised files commonly forwarded on Telegram (`.exe`, `.bat`, `.cmd`, `.scr`, `.vbs`, `.js`, `.ps1`, `.msi`, `.apk`, `.zip`, `.rar`, double extensions, Unicode RLO spoofing, macro documents, PDF scripts, zip-slip, and zip bombs).
+
+- **Zero execution & zero retention:** files are inspected strictly in memory (max 25 MB) and never executed, extracted to disk, sent to third parties, or persisted.
+- **Standalone CLI:** `python3 scanner/cli.py <path-to-file>` (pass `--json` for raw output).
+- **Optional native engines:** auto-detects `clamscan`, `yara` (rules in `scanner/rules/`), and `bsdtar`/`7z` listing if installed (`brew install clamav yara`).

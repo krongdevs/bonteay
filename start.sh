@@ -4,10 +4,13 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
 FRONTEND_DIR="$ROOT_DIR/frontend"
+SCANNER_DIR="$ROOT_DIR/scanner"
 BACKEND_JAR="$BACKEND_DIR/target/bonteay-backend-0.1.0.jar"
 
 BACKEND_PORT="${SERVER_PORT:-8081}"
 FRONTEND_PORT="${PORT:-3000}"
+SCANNER_PORT="${SCANNER_PORT:-8082}"
+SCANNER_ENABLED="${SCANNER_ENABLED:-true}"
 PROFILE="${SPRING_PROFILES_ACTIVE:-dev}"
 
 # --- Colors ---
@@ -98,6 +101,28 @@ resolve_maven
 check_port "$BACKEND_PORT" "backend"
 check_port "$FRONTEND_PORT" "frontend"
 
+# --- Resolve optional Python scanner core ---
+SCANNER_PID=""
+SCANNER_VENV_PY="$SCANNER_DIR/.venv/bin/python"
+SCANNER_INTERNAL_TOKEN="${SCANNER_INTERNAL_TOKEN:-}"
+if [ "$SCANNER_ENABLED" = "true" ] && [ -d "$SCANNER_DIR" ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    if [ -z "$SCANNER_INTERNAL_TOKEN" ]; then
+      SCANNER_INTERNAL_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+    fi
+    check_port "$SCANNER_PORT" "scanner"
+    if [ ! -x "$SCANNER_VENV_PY" ]; then
+      log "Setting up Python scanner virtualenv..."
+      python3 -m venv "$SCANNER_DIR/.venv"
+      "$SCANNER_DIR/.venv/bin/pip" install -q -r "$SCANNER_DIR/requirements.txt"
+      ok "Python scanner virtualenv ready."
+    fi
+  else
+    log "python3 not found — starting without Python file scanner."
+    SCANNER_ENABLED="false"
+  fi
+fi
+
 # --- Ensure SQLite dev data directory exists ---
 mkdir -p "$BACKEND_DIR/data"
 
@@ -149,10 +174,12 @@ cleanup() {
   log "Shutting down Bonteay..."
   kill_tree "$FRONTEND_PID"
   kill_tree "$BACKEND_PID"
+  kill_tree "$SCANNER_PID"
   # Brief grace wait before exiting
   for _ in $(seq 1 10); do
     if { [ -z "$BACKEND_PID" ] || ! kill -0 "$BACKEND_PID" 2>/dev/null; } && \
-       { [ -z "$FRONTEND_PID" ] || ! kill -0 "$FRONTEND_PID" 2>/dev/null; }; then
+       { [ -z "$FRONTEND_PID" ] || ! kill -0 "$FRONTEND_PID" 2>/dev/null; } && \
+       { [ -z "$SCANNER_PID" ] || ! kill -0 "$SCANNER_PID" 2>/dev/null; }; then
       break
     fi
     sleep 0.2
@@ -183,6 +210,36 @@ if [ -z "${OIDC_ISSUER_URI:-}" ] && [ -f "$FRONTEND_DIR/.env.local" ]; then
   fi
 fi
 
+# --- Start Python File Scanner (loopback only) ---
+if [ "$SCANNER_ENABLED" = "true" ] && [ -x "$SCANNER_VENV_PY" ]; then
+  log "Starting Python file scanner (127.0.0.1:$SCANNER_PORT)..."
+  (
+    cd "$SCANNER_DIR"
+    SCANNER_INTERNAL_TOKEN="$SCANNER_INTERNAL_TOKEN" \
+    exec "$SCANNER_VENV_PY" -m uvicorn app:app --host 127.0.0.1 --port "$SCANNER_PORT" --log-level warning
+  ) > >(sed -u 's/^/[scanner]  /') 2>&1 &
+  SCANNER_PID=$!
+
+  SCANNER_READY=0
+  for _ in $(seq 1 40); do
+    if ! kill -0 "$SCANNER_PID" 2>/dev/null; then
+      err "Python scanner exited unexpectedly during startup."
+      SCANNER_PID=""
+      break
+    fi
+    if curl -sf "http://127.0.0.1:$SCANNER_PORT/internal/v1/health" >/dev/null 2>&1; then
+      SCANNER_READY=1
+      break
+    fi
+    sleep 0.25
+  done
+  if [ "$SCANNER_READY" -eq 1 ]; then
+    ok "Python scanner ready at http://127.0.0.1:$SCANNER_PORT"
+  else
+    log "Python scanner did not respond in time — backend will report SCANNER_UNAVAILABLE."
+  fi
+fi
+
 # --- Start Backend (exact JVM PID via process substitution) ---
 log "Starting Spring Boot backend (profile=$PROFILE, port=$BACKEND_PORT)..."
 (
@@ -191,6 +248,9 @@ log "Starting Spring Boot backend (profile=$PROFILE, port=$BACKEND_PORT)..."
   SPRING_PROFILES_ACTIVE="$PROFILE" \
   OIDC_ISSUER_URI="${OIDC_ISSUER_URI:-}" \
   OIDC_JWKS_URI="${OIDC_JWKS_URI:-}" \
+  SCANNER_ENABLED="$SCANNER_ENABLED" \
+  SCANNER_BASE_URL="http://127.0.0.1:$SCANNER_PORT" \
+  SCANNER_INTERNAL_TOKEN="$SCANNER_INTERNAL_TOKEN" \
   exec "$JAVA_BIN" -jar "$BACKEND_JAR"
 ) > >(sed -u 's/^/[backend]  /') 2>&1 &
 BACKEND_PID=$!
@@ -247,7 +307,10 @@ echo ""
 ok "Bonteay is running!"
 printf "  ${GREEN}Frontend:${NC} http://localhost:%s\n" "$FRONTEND_PORT"
 printf "  ${GREEN}Backend:${NC}  http://localhost:%s/api/v1/health\n" "$BACKEND_PORT"
-printf "  ${YELLOW}Press Ctrl+C to stop both services.${NC}\n\n"
+if [ "$SCANNER_ENABLED" = "true" ] && [ -n "$SCANNER_PID" ]; then
+  printf "  ${GREEN}Scanner:${NC}  http://127.0.0.1:%s/internal/v1/health (loopback only)\n" "$SCANNER_PORT"
+fi
+printf "  ${YELLOW}Press Ctrl+C to stop all services.${NC}\n\n"
 
 # Monitor both processes
 while kill -0 "$BACKEND_PID" 2>/dev/null && kill -0 "$FRONTEND_PID" 2>/dev/null; do

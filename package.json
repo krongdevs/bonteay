@@ -6,6 +6,7 @@
     "dev": "./start.sh",
     "start": "./start.sh",
     "test:backend": "cd backend && mvn test",
+    "test:scanner": "cd scanner && python3 -m unittest discover -s tests -v",
     "build:frontend": "cd frontend && npx tsc --noEmit && npm run build"
   }
 }

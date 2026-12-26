@@ -32,6 +32,7 @@ This document states honestly what Bonteay **protects against**, where **residua
 - Run backend behind TLS 1.3 with `DB_URL` pointing to managed PostgreSQL (encrypted at rest).
 - Set `DEV_AUTH_ENABLED=false` (default outside `dev` profile).
 - Set `bonteay.security.totp.encryption-key` via a vault/KMS secret (do not rely on local key file in multi-replica clusters).
+- Keep the Python file scanner (`scanner/`) bound strictly to `127.0.0.1` with a strong `SCANNER_INTERNAL_TOKEN`, never expose port `8082` publicly, and optionally install `clamav` + `yara` for signature-based detection alongside Bonteay's built-in static analyzers.
 - Only set `TRUST_PROXY_HEADERS=true` when strictly behind a trusted reverse proxy that strips/overwrites client `X-Forwarded-For`.
 - Configure Redis-backed rate limiting at the API gateway for multi-replica deployments.
 - Restrict `CORS_ALLOWED_ORIGINS` to your exact HTTPS frontend origin (and extension origin if serving the autofill companion).
