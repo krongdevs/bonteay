@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
 FRONTEND_DIR="$ROOT_DIR/frontend"
-BACKEND_JAR="$BACKEND_DIR/target/angkorvault-backend-0.1.0.jar"
+BACKEND_JAR="$BACKEND_DIR/target/bonteay-backend-0.1.0.jar"
 
 BACKEND_PORT="${SERVER_PORT:-8081}"
 FRONTEND_PORT="${PORT:-3000}"
@@ -17,9 +17,9 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-log()  { printf "${CYAN}[angkorvault]${NC} %s\n" "$*"; }
-ok()   { printf "${GREEN}[angkorvault]${NC} %s\n" "$*"; }
-err()  { printf "${RED}[angkorvault]${NC} %s\n" "$*" >&2; }
+log()  { printf "${CYAN}[bonteay]${NC} %s\n" "$*"; }
+ok()   { printf "${GREEN}[bonteay]${NC} %s\n" "$*"; }
+err()  { printf "${RED}[bonteay]${NC} %s\n" "$*" >&2; }
 
 # --- Resolve Java 21 ---
 resolve_java() {
@@ -146,7 +146,7 @@ cleanup() {
   CLEANED=1
   trap - SIGINT SIGTERM EXIT
   echo ""
-  log "Shutting down AngkorVault..."
+  log "Shutting down Bonteay..."
   kill_tree "$FRONTEND_PID"
   kill_tree "$BACKEND_PID"
   # Brief grace wait before exiting
@@ -244,7 +244,7 @@ if [ "$FRONTEND_READY" -ne 1 ]; then
 fi
 
 echo ""
-ok "AngkorVault is running!"
+ok "Bonteay is running!"
 printf "  ${GREEN}Frontend:${NC} http://localhost:%s\n" "$FRONTEND_PORT"
 printf "  ${GREEN}Backend:${NC}  http://localhost:%s/api/v1/health\n" "$BACKEND_PORT"
 printf "  ${YELLOW}Press Ctrl+C to stop both services.${NC}\n\n"

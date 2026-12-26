@@ -1,6 +1,6 @@
-# AngkorVault Enterprise Security Architecture & Threat Model
+# Bonteay Enterprise Security Architecture & Threat Model
 
-This document states honestly what AngkorVault **protects against**, where **residual risk** remains, and the **mandatory enterprise controls** required when deploying for a large organization.
+This document states honestly what Bonteay **protects against**, where **residual risk** remains, and the **mandatory enterprise controls** required when deploying for a large organization.
 
 ## 1. Threat Model & Risk Matrix
 
@@ -31,7 +31,7 @@ This document states honestly what AngkorVault **protects against**, where **res
 
 - Run backend behind TLS 1.3 with `DB_URL` pointing to managed PostgreSQL (encrypted at rest).
 - Set `DEV_AUTH_ENABLED=false` (default outside `dev` profile).
-- Set `angkorvault.security.totp.encryption-key` via a vault/KMS secret (do not rely on local key file in multi-replica clusters).
+- Set `bonteay.security.totp.encryption-key` via a vault/KMS secret (do not rely on local key file in multi-replica clusters).
 - Only set `TRUST_PROXY_HEADERS=true` when strictly behind a trusted reverse proxy that strips/overwrites client `X-Forwarded-For`.
 - Configure Redis-backed rate limiting at the API gateway for multi-replica deployments.
 - Restrict `CORS_ALLOWED_ORIGINS` to your exact HTTPS frontend origin (and extension origin if serving the autofill companion).

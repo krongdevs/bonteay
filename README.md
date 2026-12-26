@@ -1,4 +1,4 @@
-# AngkorVault
+# Bonteay
 
 Zero-Knowledge Password Manager built with **Spring Boot 3 (Java 21)**, **Next.js (App Router, TypeScript, Tailwind CSS)**, native **Web Crypto API**, and **AngkorGate OIDC SSO** integration.
 
@@ -39,7 +39,7 @@ cd backend
 SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run
 ```
 
-> Dev mode stores encrypted ciphertext in `./data/angkorvault-dev.db` (SQLite + Flyway + WAL mode) and exposes `/api/v1/dev/status` + `/api/v1/dev/token` strictly under the `dev` profile. To validate live AngkorGate RS256 JWTs in dev mode, set `OIDC_ISSUER_URI` (or `OIDC_JWKS_URI`).
+> Dev mode stores encrypted ciphertext in `./data/bonteay-dev.db` (SQLite + Flyway + WAL mode) and exposes `/api/v1/dev/status` + `/api/v1/dev/token` strictly under the `dev` profile. To validate live AngkorGate RS256 JWTs in dev mode, set `OIDC_ISSUER_URI` (or `OIDC_JWKS_URI`).
 
 ### 2. Frontend (port 3000)
 
@@ -58,8 +58,8 @@ Open `http://localhost:3000`.
 
 Set environment variables for the backend (default profile — `dev-auth` is disabled):
 
-- `DB_URL=jdbc:postgresql://localhost:5432/angkorvault`
-- `DB_USERNAME=angkorvault`
+- `DB_URL=jdbc:postgresql://localhost:5432/bonteay`
+- `DB_USERNAME=bonteay`
 - `DB_PASSWORD=<secret>`
 - `OIDC_ISSUER_URI=https://auth.thecapy.org`
 - `CORS_ALLOWED_ORIGINS=https://vault.example.com`
@@ -69,7 +69,7 @@ Run:
 ```bash
 cd backend
 mvn clean package
-java -jar target/angkorvault-backend-0.1.0.jar
+java -jar target/bonteay-backend-0.1.0.jar
 ```
 
 ## API Overview

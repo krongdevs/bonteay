@@ -1,7 +1,7 @@
 {
-  "name": "angkorvault",
+  "name": "bonteay",
   "private": true,
-  "description": "AngkorVault Zero-Knowledge Password Manager monorepo launcher",
+  "description": "Bonteay Zero-Knowledge Password Manager monorepo launcher",
   "scripts": {
     "dev": "./start.sh",
     "start": "./start.sh",
