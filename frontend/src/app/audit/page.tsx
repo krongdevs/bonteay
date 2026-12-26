@@ -2,14 +2,14 @@
 
 import * as React from 'react';
 import { RefreshCw, ShieldCheck } from 'lucide-react';
-import { AppShell } from '@/components/AppShell';
+import { AppShell } from '@/components/layout/AppShell';
 import {
   PageShell,
   PageHeader,
   FilterBarCard,
   TableCard,
   PaginationBar,
-} from '@/components/PageShell';
+} from '@/components/layout/PageShell';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {

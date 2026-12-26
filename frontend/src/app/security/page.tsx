@@ -12,15 +12,15 @@ import {
   EyeOff,
   ArrowRight,
 } from 'lucide-react';
-import { AppShell } from '@/components/AppShell';
-import { PageShell, PageHeader, KpiGrid, KpiCard } from '@/components/PageShell';
+import { AppShell } from '@/components/layout/AppShell';
+import { PageShell, PageHeader, KpiGrid, KpiCard } from '@/components/layout/PageShell';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input, Label } from '@/components/ui/input';
 import { Dialog } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/toast';
-import { TotpSetupDialog } from '@/components/TotpSetupModal';
+import { TotpSetupDialog } from '@/components/security/TotpSetupModal';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useVault } from '@/lib/vault';

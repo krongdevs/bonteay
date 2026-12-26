@@ -23,8 +23,8 @@ import type {
   VaultItemSecret,
   VaultTotpConfig,
 } from '@/lib/types';
-import { TotpCodeWidget } from '@/components/TotpCodeWidget';
-import { AddTwoFactorDialog } from '@/components/AddTwoFactorDialog';
+import { TotpCodeWidget } from '@/components/security/TotpCodeWidget';
+import { AddTwoFactorDialog } from '@/components/security/AddTwoFactorDialog';
 import {
   MAX_ATTACHMENT_BYTES,
   RECORD_TYPES,
@@ -42,7 +42,7 @@ import { useToast } from '@/components/ui/toast';
 import {
   PasswordGeneratorPanel,
   PasswordStrengthMeter,
-} from '@/components/PasswordGeneratorPanel';
+} from '@/components/vault/PasswordGeneratorPanel';
 import { cn } from '@/lib/utils';
 import { sanitizeExternalUrl } from '@/lib/security';
 

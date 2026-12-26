@@ -3,8 +3,8 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { Share2, Trash2, RefreshCw, ShieldAlert } from 'lucide-react';
-import { AppShell } from '@/components/AppShell';
-import { PageShell, PageHeader, KpiGrid, KpiCard, TableCard } from '@/components/PageShell';
+import { AppShell } from '@/components/layout/AppShell';
+import { PageShell, PageHeader, KpiGrid, KpiCard, TableCard } from '@/components/layout/PageShell';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {

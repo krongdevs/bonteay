@@ -6,7 +6,7 @@ import { QrCode, Keyboard, Camera, Upload, ShieldCheck, X } from 'lucide-react';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
-import { TotpCodeWidget } from '@/components/TotpCodeWidget';
+import { TotpCodeWidget } from '@/components/security/TotpCodeWidget';
 import { parseTotpInput } from '@/lib/totpClient';
 import type { VaultTotpConfig } from '@/lib/types';
 

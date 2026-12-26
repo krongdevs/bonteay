@@ -2,9 +2,9 @@
 
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
-import { AppShell } from '@/components/AppShell';
-import { PageShell, PageHeader } from '@/components/PageShell';
-import { VaultItemForm } from '@/components/VaultItemForm';
+import { AppShell } from '@/components/layout/AppShell';
+import { PageShell, PageHeader } from '@/components/layout/PageShell';
+import { VaultItemForm } from '@/components/vault/VaultItemForm';
 
 function NewVaultItemInner() {
   const searchParams = useSearchParams();

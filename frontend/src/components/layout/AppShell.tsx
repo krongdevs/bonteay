@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useVault } from '@/lib/vault';
-import { useTheme } from '@/components/ThemeProvider';
+import { useTheme } from '@/components/layout/ThemeProvider';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';

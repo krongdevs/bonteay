@@ -31,7 +31,7 @@ import {
   Upload,
   Dices,
 } from 'lucide-react';
-import { AppShell } from '@/components/AppShell';
+import { AppShell } from '@/components/layout/AppShell';
 import {
   PageShell,
   PageHeader,
@@ -40,7 +40,7 @@ import {
   FilterBarCard,
   TableCard,
   PaginationBar,
-} from '@/components/PageShell';
+} from '@/components/layout/PageShell';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -54,16 +54,16 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { TotpSetupDialog } from '@/components/TotpSetupModal';
-import { StepUp2faDialog, type SensitiveActionType } from '@/components/StepUp2faDialog';
-import { CreateNewMenu } from '@/components/CreateNewMenu';
+import { TotpSetupDialog } from '@/components/security/TotpSetupModal';
+import { StepUp2faDialog, type SensitiveActionType } from '@/components/security/StepUp2faDialog';
+import { CreateNewMenu } from '@/components/layout/CreateNewMenu';
 import {
   FolderFormDialog,
   SharedFolderMembersDialog,
-} from '@/components/FolderManagerDialogs';
-import { ImportPasswordsDialog } from '@/components/ImportPasswordsDialog';
-import { PasswordGeneratorPanel } from '@/components/PasswordGeneratorPanel';
-import { TotpCodeWidget } from '@/components/TotpCodeWidget';
+} from '@/components/vault/FolderManagerDialogs';
+import { ImportPasswordsDialog } from '@/components/vault/ImportPasswordsDialog';
+import { PasswordGeneratorPanel } from '@/components/vault/PasswordGeneratorPanel';
+import { TotpCodeWidget } from '@/components/security/TotpCodeWidget';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useVault } from '@/lib/vault';

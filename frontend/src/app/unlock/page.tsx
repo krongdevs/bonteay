@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input, Label } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { PasswordStrengthMeter } from '@/components/PasswordGeneratorPanel';
+import { PasswordStrengthMeter } from '@/components/vault/PasswordGeneratorPanel';
 import { computeUnlockBackoffSeconds } from '@/lib/security';
 
 export default function UnlockPage() {

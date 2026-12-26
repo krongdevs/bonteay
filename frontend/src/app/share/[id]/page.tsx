@@ -31,7 +31,7 @@ import {
   sanitizeExternalUrl,
 } from '@/lib/security';
 import { downloadAttachment, formatBytes } from '@/lib/recordTypes';
-import { TotpCodeWidget } from '@/components/TotpCodeWidget';
+import { TotpCodeWidget } from '@/components/security/TotpCodeWidget';
 import type { VaultItemSecret } from '@/lib/types';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button, buttonClasses } from '@/components/ui/button';
