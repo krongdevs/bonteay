@@ -715,7 +715,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     if (!token || !profile) throw new Error('Vault must be unlocked.');
     const encrypted = await api.listVaultItems(token, vault2faToken);
     const backup = {
-      format: 'angkorvault-encrypted-backup-v1',
+      format: 'bonteay-encrypted-backup-v1',
       exportedAt: new Date().toISOString(),
       email: profile.email,
       kdfSalt: profile.kdfSalt,

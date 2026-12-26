@@ -19,7 +19,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'AngkorVault — Zero-Knowledge Password Manager',
+  title: 'Bonteay — Zero-Knowledge Password Manager',
   description:
     'Client-side AES-256-GCM zero-knowledge password vault secured with AngkorGate OIDC SSO.',
 };

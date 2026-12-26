@@ -92,7 +92,7 @@ export function AppShell({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span className="truncate text-sm font-bold tracking-tight leading-snug">
-              AngkorVault
+              Bonteay
             </span>
             <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-primary">
               ZK

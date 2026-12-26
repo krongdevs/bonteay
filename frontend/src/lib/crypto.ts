@@ -1,5 +1,5 @@
 /**
- * Native Web Crypto API Zero-Knowledge Engine for AngkorVault.
+ * Native Web Crypto API Zero-Knowledge Engine for Bonteay.
  * - PBKDF2 (SHA-256, >= 600,000 iterations) derives a NON-EXTRACTABLE AES-256-GCM Master Key.
  * - AES-256-GCM with a fresh random 12-byte IV encrypts every vault write and update.
  * - Ephemeral AES-256-GCM keys encrypt one-time share payloads; the key stays solely in URL #fragment.
@@ -9,7 +9,8 @@
 import type { DecryptedVaultItem, VaultItemSecret } from '@/lib/types';
 
 export const DEFAULT_KDF_ITERATIONS = 600_000;
-const VERIFIER_SENTINEL = 'ANGKORVAULT_KDF_VERIFIER_V1';
+const VERIFIER_SENTINEL = 'BONTEAY_KDF_VERIFIER_V1';
+const LEGACY_VERIFIER_SENTINELS = ['ANGKORVAULT_KDF_VERIFIER_V1'] as const;
 const GCM_IV_LENGTH = 12;
 
 function getSubtle(): SubtleCrypto {
@@ -155,7 +156,10 @@ export async function verifyMasterKey(
 ): Promise<boolean> {
   try {
     const result = await decryptPayload(masterKey, kdfVerifier, kdfVerifierIv);
-    return result === VERIFIER_SENTINEL;
+    return (
+      result === VERIFIER_SENTINEL ||
+      LEGACY_VERIFIER_SENTINELS.some((legacy) => result === legacy)
+    );
   } catch {
     return false;
   }

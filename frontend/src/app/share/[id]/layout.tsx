@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'AngkorVault — Secure One-Time Share',
+  title: 'Bonteay — Secure One-Time Share',
   robots: {
     index: false,
     follow: false,

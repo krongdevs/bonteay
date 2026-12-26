@@ -29,7 +29,7 @@ interface AuthContextValue {
 
 const AuthContext = React.createContext<AuthContextValue | null>(null);
 
-const DEV_SESSION_KEY = 'angkorvault_dev_oidc_session';
+const DEV_SESSION_KEY = 'bonteay_dev_oidc_session';
 
 function resolveBearerToken(user: { access_token: string; id_token?: string }): string {
   // Prefer Access Token when it is a JWT (3 dot-separated segments).

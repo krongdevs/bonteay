@@ -223,7 +223,7 @@ export default function PublicShareViewerPage() {
           <ShieldCheck className="h-5 w-5" />
         </div>
         <div>
-          <div className="text-base font-semibold tracking-tight leading-snug">AngkorVault</div>
+          <div className="text-base font-semibold tracking-tight leading-snug">Bonteay</div>
           <div className="text-xs text-muted-foreground leading-none">
             Zero-Knowledge One-Time Share
           </div>
@@ -339,7 +339,7 @@ export default function PublicShareViewerPage() {
             </CardHeader>
             <CardContent>
               <Link href="/" className={buttonClasses({ variant: 'outline', className: 'w-full' })}>
-                Go to AngkorVault
+                Go to Bonteay
               </Link>
             </CardContent>
           </>
@@ -356,7 +356,7 @@ export default function PublicShareViewerPage() {
             </CardHeader>
             <CardContent>
               <Link href="/" className={buttonClasses({ variant: 'outline', className: 'w-full' })}>
-                Go to AngkorVault
+                Go to Bonteay
               </Link>
             </CardContent>
           </>

@@ -122,7 +122,7 @@ export default function SecuritySettingsPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `angkorvault-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `bonteay-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       notify('Encrypted JSON backup downloaded (zero plaintext)', 'success');
@@ -384,7 +384,7 @@ export default function SecuritySettingsPage() {
             }
           }}
           title="Enable Global Vault 2FA"
-          description="Scan this QR code once to protect all items in your AngkorVault."
+          description="Scan this QR code once to protect all items in your Bonteay vault."
           setup={setupData}
           recoveryCodes={recoveryCodes}
           verifying={setupBusy}

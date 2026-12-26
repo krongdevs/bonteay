@@ -15,7 +15,7 @@ export default function LandingPage() {
   const { session, ready, devStatus, oidcAvailable, signInWithAngkorGate, signInDev } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
-  const [devEmail, setDevEmail] = React.useState('piko@angkorvault.local');
+  const [devEmail, setDevEmail] = React.useState('piko@bonteay.local');
   const [devAdmin, setDevAdmin] = React.useState(true);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -59,7 +59,7 @@ export default function LandingPage() {
             <ShieldCheck className="h-4 w-4" />
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-sm font-bold tracking-tight">AngkorVault</span>
+            <span className="text-sm font-bold tracking-tight">Bonteay</span>
             <span className="hidden rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground sm:inline">
               Zero-Knowledge Console
             </span>
@@ -83,7 +83,7 @@ export default function LandingPage() {
               Your identity lives in AngkorGate. Your secrets never leave your browser.
             </h1>
             <p className="text-base text-muted-foreground leading-relaxed">
-              AngkorVault strictly separates authentication from encryption. Every password, card,
+              Bonteay strictly separates authentication from encryption. Every password, card,
               and note is encrypted client-side using the native Web Crypto API before touching the
               Spring Boot backend.
             </p>
@@ -116,7 +116,7 @@ export default function LandingPage() {
           <div className="lg:col-span-5">
             <Card className="shadow-lg">
               <CardHeader>
-                <CardTitle>Sign in to AngkorVault</CardTitle>
+                <CardTitle>Sign in to Bonteay</CardTitle>
                 <CardDescription>
                   Authenticate first, then unlock your zero-knowledge vault locally.
                 </CardDescription>

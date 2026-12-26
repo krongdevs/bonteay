@@ -100,7 +100,7 @@ export function TotpSetupDialog({
   const downloadRecovery = () => {
     if (!recoveryCodes?.length) return;
     const content = [
-      'AngkorVault Emergency Recovery Codes',
+      'Bonteay Emergency Recovery Codes',
       'Store these codes safely offline. Each code can be used ONCE.',
       '',
       ...recoveryCodes,
@@ -110,7 +110,7 @@ export function TotpSetupDialog({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'angkorvault-recovery-codes.txt';
+    a.download = 'bonteay-recovery-codes.txt';
     a.click();
     URL.revokeObjectURL(url);
   };

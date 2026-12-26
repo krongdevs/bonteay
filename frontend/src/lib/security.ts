@@ -1,5 +1,5 @@
 /**
- * Client-side security helpers for AngkorVault.
+ * Client-side security helpers for Bonteay.
  * - Strict URL protocol allowlist (http/https only) to neutralize javascript:/data: XSS.
  * - Conditional clipboard auto-clear for copied secrets.
  * - Progressive backoff calculation for repeated failed unlock attempts.
@@ -105,7 +105,8 @@ export interface VaultSecurityPrefs {
   hideOnTabBlur: boolean;
 }
 
-const PREFS_KEY = 'angkorvault_security_prefs';
+const PREFS_KEY = 'bonteay_security_prefs';
+const LEGACY_PREFS_KEY = 'angkorvault_security_prefs';
 export const DEFAULT_SECURITY_PREFS: VaultSecurityPrefs = {
   autoLockMinutes: 15,
   hideOnTabBlur: true,
@@ -114,7 +115,8 @@ export const DEFAULT_SECURITY_PREFS: VaultSecurityPrefs = {
 export function loadSecurityPrefs(): VaultSecurityPrefs {
   if (typeof window === 'undefined') return DEFAULT_SECURITY_PREFS;
   try {
-    const raw = window.localStorage.getItem(PREFS_KEY);
+    const raw =
+      window.localStorage.getItem(PREFS_KEY) ?? window.localStorage.getItem(LEGACY_PREFS_KEY);
     if (!raw) return DEFAULT_SECURITY_PREFS;
     const parsed = JSON.parse(raw) as Partial<VaultSecurityPrefs>;
     const mins = Number(parsed.autoLockMinutes);

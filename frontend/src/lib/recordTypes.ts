@@ -381,7 +381,7 @@ export function downloadAttachment(attachment: EncryptedAttachment): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = attachment.name || 'angkorvault-file';
+  link.download = attachment.name || 'bonteay-file';
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -11,11 +11,15 @@ interface ThemeContextValue {
 
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 
+const THEME_STORAGE_KEY = 'bonteay_theme';
+const LEGACY_THEME_STORAGE_KEY = 'angkorvault_theme';
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = React.useState<Theme>('dark');
 
   React.useEffect(() => {
-    const saved = window.localStorage.getItem('angkorvault_theme') as Theme | null;
+    const saved = (window.localStorage.getItem(THEME_STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY)) as Theme | null;
     const preferred: Theme =
       saved === 'light' || saved === 'dark'
         ? saved
@@ -30,7 +34,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setTheme((prev) => {
       const next: Theme = prev === 'dark' ? 'light' : 'dark';
       document.documentElement.classList.toggle('dark', next === 'dark');
-      window.localStorage.setItem('angkorvault_theme', next);
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
       return next;
     });
   }, []);

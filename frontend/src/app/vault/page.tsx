@@ -1557,7 +1557,7 @@ export default function VaultDashboardPage() {
                 </span>
               </div>
               <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
-                Shares the <strong>actual password stored in this item</strong>. AngkorVault
+                Shares the <strong>actual password stored in this item</strong>. Bonteay
                 cannot change passwords on external sites (like Google) automatically — if you
                 want to share a temporary password, change it on the target site first, save it
                 here, then share (and rotate it again after they finish).
@@ -1663,7 +1663,7 @@ export default function VaultDashboardPage() {
               </label>
 
               <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
-                Shares the <strong>actual password stored in this item</strong>. AngkorVault
+                Shares the <strong>actual password stored in this item</strong>. Bonteay
                 cannot change passwords on external sites (like Google) automatically — if you
                 want to share a temporary password, change it on the target site first, save it
                 here, then share (and rotate it again after they finish).
