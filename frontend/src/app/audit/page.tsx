@@ -39,17 +39,28 @@ const ACTION_FILTERS: Array<{ value: AuditAction | ''; label: string }> = [
   { value: 'SHARE_FOLDER', label: 'Share Folder' },
   { value: 'IMPORT_ITEMS', label: 'Import Items' },
   { value: 'SCAN_FILE', label: 'Scan File' },
+  { value: 'UPLOAD_FILE', label: 'Upload File' },
+  { value: 'DOWNLOAD_FILE', label: 'Download File' },
+  { value: 'DELETE_FILE', label: 'Delete File' },
+  { value: 'EXPIRE_FILE', label: 'Expire File' },
 ];
 
 const PAGE_SIZE = 15;
 
 function ActionBadge({ action }: { action: AuditAction }) {
   const variant =
-    action === 'DELETE_ITEM' || action === 'REVOKE_SHARE' || action === 'DELETE_FOLDER'
+    action === 'DELETE_ITEM' ||
+    action === 'REVOKE_SHARE' ||
+    action === 'DELETE_FOLDER' ||
+    action === 'DELETE_FILE' ||
+    action === 'EXPIRE_FILE'
       ? 'destructive'
       : action === 'CREATE_SHARE' || action === 'CONSUME_SHARE' || action === 'SHARE_FOLDER'
       ? 'warning'
-      : action === 'INIT_VAULT' || action === 'IMPORT_ITEMS' || action === 'SCAN_FILE'
+      : action === 'INIT_VAULT' ||
+        action === 'IMPORT_ITEMS' ||
+        action === 'SCAN_FILE' ||
+        action === 'UPLOAD_FILE'
       ? 'success'
       : 'default';
   return <Badge variant={variant}>{action}</Badge>;

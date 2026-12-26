@@ -137,7 +137,14 @@ export default function ActiveSharesPage() {
                   const remaining = Math.max(0, s.maxViews - s.viewCount);
                   return (
                     <TableRow key={s.id}>
-                      <TableCell className="font-mono text-xs text-foreground">{s.id}</TableCell>
+                      <TableCell className="font-mono text-xs text-foreground">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{s.id}</span>
+                          {s.storedFileId && (
+                            <Badge variant="default">File Store</Badge>
+                          )}
+                        </div>
+                      </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge variant={remaining === 1 ? 'warning' : 'success'}>

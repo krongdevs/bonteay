@@ -126,6 +126,8 @@ export default function FileScannerPage() {
   const [scanning, setScanning] = React.useState(false);
   const [dragActive, setDragActive] = React.useState(false);
   const [activeReport, setActiveReport] = React.useState<ScanReportDto | null>(null);
+  const [lastScannedFile, setLastScannedFile] = React.useState<File | null>(null);
+  const [savingToStore, setSavingToStore] = React.useState(false);
   const [history, setHistory] = React.useState<ScanReportDto[]>([]);
   const [copiedHash, setCopiedHash] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -165,6 +167,7 @@ export default function FileScannerPage() {
       try {
         const report = await api.scanFile(session.accessToken, file);
         setActiveReport(report);
+        setLastScannedFile(file);
         setHistory((prev) => [report, ...prev.slice(0, 19)]);
         if (report.verdict === 'MALICIOUS') {
           notify(`Threat detected: ${report.filename} — Do NOT open!`, 'error');
@@ -202,6 +205,19 @@ export default function FileScannerPage() {
       type: 'text/plain',
     });
     void runScan(testFile);
+  };
+
+  const handleSaveToFileStore = async () => {
+    if (!lastScannedFile || !session?.accessToken) return;
+    setSavingToStore(true);
+    try {
+      const saved = await api.uploadFile(session.accessToken, lastScannedFile);
+      notify(`Saved ${saved.originalFilename} to File Store (auto-deletes in 7 days)`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to save to File Store', 'error');
+    } finally {
+      setSavingToStore(false);
+    }
   };
 
   const handleCopyHash = async (sha256: string) => {
@@ -381,6 +397,21 @@ export default function FileScannerPage() {
                         <span className="truncate font-mono text-sm font-semibold text-foreground">
                           {activeReport.filename}
                         </span>
+                        {lastScannedFile &&
+                          activeReport.verdict !== 'MALICIOUS' &&
+                          lastScannedFile.name === activeReport.filename && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={savingToStore}
+                              onClick={() => void handleSaveToFileStore()}
+                            >
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>
+                                {savingToStore ? 'Saving...' : 'Save to File Store (7d)'}
+                              </span>
+                            </Button>
+                          )}
                       </div>
                       <p className={cn('text-sm font-medium leading-snug', activeStyle.text)}>
                         {activeReport.summaryKm}

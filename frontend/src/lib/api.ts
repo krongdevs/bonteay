@@ -8,6 +8,7 @@ import type {
   DevTokenResponseDto,
   EncryptedFolderDto,
   EncryptedVaultItemDto,
+  FileStoreSummaryDto,
   FolderPermission,
   ItemRestrictionDto,
   ItemTotpEnableDto,
@@ -17,6 +18,7 @@ import type {
   ScanReportDto,
   ScannerStatusDto,
   ShareSummaryDto,
+  StoredFileDto,
   TotpEnableDto,
   TotpSetupDto,
   TotpStatusDto,
@@ -349,7 +351,13 @@ export const api = {
 
   createShare: (
     token: string,
-    body: { encryptedData: string; iv: string; expiresAt: string; maxViews: number }
+    body: {
+      encryptedData: string;
+      iv: string;
+      expiresAt: string;
+      maxViews: number;
+      storedFileId?: string | null;
+    }
   ) =>
     request<CreateShareResponseDto>(
       '/api/v1/share',
@@ -391,4 +399,35 @@ export const api = {
     form.append('file', file, file.name);
     return request<ScanReportDto>('/api/v1/scanner/scan', { method: 'POST', body: form }, token);
   },
+
+  // Per-User File Store (7-day auto-delete + cascading One-Time Share destruction)
+  listFiles: (token: string) => request<FileStoreSummaryDto>('/api/v1/files', {}, token),
+
+  uploadFile: (token: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return request<StoredFileDto>('/api/v1/files', { method: 'POST', body: form }, token);
+  },
+
+  downloadFileBlob: async (token: string, id: string): Promise<Blob> => {
+    const res = await fetch(`${APP_CONFIG.apiBaseUrl}/api/v1/files/${encodeURIComponent(id)}/download`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      let msg = `Download failed (${res.status})`;
+      try {
+        const data = (await res.json()) as { message?: string };
+        if (data.message) msg = data.message;
+      } catch {
+        // Ignore parse error
+      }
+      throw new ApiError(res.status, msg);
+    }
+    return res.blob();
+  },
+
+  deleteFile: (token: string, id: string) =>
+    request<void>(`/api/v1/files/${encodeURIComponent(id)}`, { method: 'DELETE' }, token),
 };

@@ -192,6 +192,7 @@ export interface ShareSummaryDto {
   expiresAt: string;
   maxViews: number;
   viewCount: number;
+  storedFileId: string | null;
   createdAt: string;
 }
 
@@ -225,7 +226,32 @@ export type AuditAction =
   | 'DELETE_FOLDER'
   | 'SHARE_FOLDER'
   | 'IMPORT_ITEMS'
-  | 'SCAN_FILE';
+  | 'SCAN_FILE'
+  | 'UPLOAD_FILE'
+  | 'DOWNLOAD_FILE'
+  | 'DELETE_FILE'
+  | 'EXPIRE_FILE';
+
+export interface StoredFileDto {
+  id: string;
+  originalFilename: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+  scanVerdict: ScanVerdict | null;
+  scanRiskScore: number | null;
+  activeShareCount: number;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface FileStoreSummaryDto {
+  files: StoredFileDto[];
+  totalBytes: number;
+  quotaBytes: number;
+  maxFileBytes: number;
+  retentionDays: number;
+}
 
 export type ScanSeverity = 'INFO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type ScanVerdict = 'SAFE' | 'CAUTION' | 'SUSPICIOUS' | 'MALICIOUS';
