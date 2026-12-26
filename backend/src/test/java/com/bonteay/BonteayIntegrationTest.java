@@ -48,13 +48,24 @@ class BonteayIntegrationTest {
     @Autowired
     private com.bonteay.service.TotpService totpService;
 
+    @Autowired
+    private com.bonteay.service.FileStoreService fileStoreService;
+
+    @Autowired
+    private com.bonteay.repository.StoredFileRepository storedFileRepository;
+
+    private static Path tempFileStoreDir;
+
     @DynamicPropertySource
     static void overrideProps(DynamicPropertyRegistry registry) throws Exception {
         tempDbFile = Files.createTempFile("bonteay-test-", ".db");
         Files.deleteIfExists(tempDbFile);
+        tempFileStoreDir = Files.createTempDirectory("bonteay-filestore-test-");
         registry.add("spring.datasource.url", () ->
                 "jdbc:sqlite:" + tempDbFile.toAbsolutePath() + "?busy_timeout=5000&journal_mode=WAL&foreign_keys=ON");
         registry.add("bonteay.security.dev-auth.enabled", () -> "true");
+        registry.add("bonteay.file-store.root-dir", () -> tempFileStoreDir.toAbsolutePath().toString());
+        registry.add("bonteay.file-store.key-file", () -> tempFileStoreDir.resolve(".filestore.key").toAbsolutePath().toString());
     }
 
     private String b64(int bytes) {
@@ -662,8 +673,22 @@ class BonteayIntegrationTest {
         // Unauthenticated requests rejected
         mockMvc.perform(get("/api/v1/scanner/status")).andExpect(status().isUnauthorized());
 
-        String token = mintToken("scanner-" + UUID.randomUUID() + "@example.com", List.of("USER"));
-        initProfile(token);
+        String ip = "198.51.100.92";
+        String token = objectMapper.readTree(mockMvc.perform(post("/api/v1/dev/token")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "scanner-" + UUID.randomUUID() + "@example.com",
+                                "roles", List.of("USER")))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("accessToken").asText();
+        mockMvc.perform(post("/api/v1/profile/init")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kdfSalt", b64(16), "kdfIterations", 600_000,
+                                "kdfVerifier", b64(32), "kdfVerifierIv", b64(12)))))
+                .andExpect(status().isCreated());
 
         // Status reports enabled (offline in isolated test without Python daemon running)
         mockMvc.perform(get("/api/v1/scanner/status")
@@ -692,5 +717,163 @@ class BonteayIntegrationTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error").value("SCANNER_UNAVAILABLE"));
+    }
+
+    @Test
+    void fileStoreIsolatesUsersEncryptsOnDiskCascadesShareDeleteAndPurgesExpired() throws Exception {
+        String ip = "198.51.100.91";
+        String aliceToken = objectMapper.readTree(mockMvc.perform(post("/api/v1/dev/token")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "fs-alice-" + UUID.randomUUID() + "@example.com",
+                                "roles", List.of("USER")))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("accessToken").asText();
+        String bobToken = objectMapper.readTree(mockMvc.perform(post("/api/v1/dev/token")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "fs-bob-" + UUID.randomUUID() + "@example.com",
+                                "roles", List.of("USER")))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("accessToken").asText();
+        mockMvc.perform(post("/api/v1/profile/init")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kdfSalt", b64(16), "kdfIterations", 600_000,
+                                "kdfVerifier", b64(32), "kdfVerifierIv", b64(12)))))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/profile/init")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + bobToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kdfSalt", b64(16), "kdfIterations", 600_000,
+                                "kdfVerifier", b64(32), "kdfVerifierIv", b64(12)))))
+                .andExpect(status().isCreated());
+
+        // 1. Alice uploads a file into her isolated per-user folder
+        byte[] content = "Confidential report bytes for Bonteay File Store".getBytes();
+        org.springframework.mock.web.MockMultipartFile upload =
+                new org.springframework.mock.web.MockMultipartFile(
+                        "file", "report.txt", "text/plain", content);
+        MvcResult uploadRes = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .multipart("/api/v1/files")
+                        .file(upload)
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.originalFilename").value("report.txt"))
+                .andExpect(jsonPath("$.sizeBytes").value(content.length))
+                .andReturn();
+        String fileId = objectMapper.readTree(uploadRes.getResponse().getContentAsString()).get("id").asText();
+
+        com.bonteay.entity.StoredFile entity = storedFileRepository.findById(fileId).orElseThrow();
+        Path diskPath = tempFileStoreDir.resolve(entity.getStorageRelPath());
+        assertThat(Files.exists(diskPath)).isTrue();
+        // Encrypted at rest: disk bytes must NOT contain plaintext
+        byte[] onDisk = Files.readAllBytes(diskPath);
+        assertThat(new String(onDisk)).doesNotContain("Confidential report bytes");
+        // Expires ~7 days from now
+        assertThat(entity.getExpiresAt()).isAfter(Instant.now().plus(6, ChronoUnit.DAYS));
+        assertThat(entity.getExpiresAt()).isBefore(Instant.now().plus(8, ChronoUnit.DAYS));
+
+        // 2. Bob cannot list, download, or delete Alice's file
+        mockMvc.perform(get("/api/v1/files")
+                        .header("Authorization", "Bearer " + bobToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.files").isEmpty());
+        mockMvc.perform(get("/api/v1/files/" + fileId + "/download")
+                        .header("Authorization", "Bearer " + bobToken))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/files/" + fileId)
+                        .header("Authorization", "Bearer " + bobToken))
+                .andExpect(status().isNotFound());
+
+        // 3. Alice downloads cleanly with safe attachment + nosniff headers
+        MvcResult dlRes = mockMvc.perform(get("/api/v1/files/" + fileId + "/download")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("attachment")))
+                .andReturn();
+        assertThat(dlRes.getResponse().getContentAsByteArray()).isEqualTo(content);
+
+        // 4. Create a One-Time Share linked to this stored file (even requesting 30d gets capped to file's 7d!)
+        MvcResult shareRes = mockMvc.perform(post("/api/v1/share")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(48),
+                                "iv", b64(12),
+                                "expiresAt", Instant.now().plus(20, ChronoUnit.DAYS).toString(),
+                                "maxViews", 2,
+                                "storedFileId", fileId
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String shareId = objectMapper.readTree(shareRes.getResponse().getContentAsString()).get("shareId").asText();
+
+        // Active share count on file is now 1
+        mockMvc.perform(get("/api/v1/files")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.files[0].activeShareCount").value(1));
+
+        // 5. Deleting the file MUST destroy the physical file AND immediately revoke the linked One-Time Share!
+        mockMvc.perform(delete("/api/v1/files/" + fileId)
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isNoContent());
+
+        assertThat(Files.exists(diskPath)).isFalse();
+        mockMvc.perform(get("/api/v1/share/" + shareId))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/share/mine")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+
+        // 6. Verify 7-day auto-expiry cleanup purges expired file + linked share
+        org.springframework.mock.web.MockMultipartFile expUpload =
+                new org.springframework.mock.web.MockMultipartFile(
+                        "file", "old.txt", "text/plain", "old-data".getBytes());
+        String expFileId = objectMapper.readTree(mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                .multipart("/api/v1/files")
+                                .file(expUpload)
+                                .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).get("id").asText();
+        String expShareId = objectMapper.readTree(mockMvc.perform(post("/api/v1/share")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(48),
+                                "iv", b64(12),
+                                "expiresAt", Instant.now().plus(2, ChronoUnit.DAYS).toString(),
+                                "maxViews", 1,
+                                "storedFileId", expFileId
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).get("shareId").asText();
+
+        com.bonteay.entity.StoredFile expEntity = storedFileRepository.findById(expFileId).orElseThrow();
+        Path expDiskPath = tempFileStoreDir.resolve(expEntity.getStorageRelPath());
+        assertThat(Files.exists(expDiskPath)).isTrue();
+
+        // Force expires_at into the past via reflection & save
+        java.lang.reflect.Field expField = com.bonteay.entity.StoredFile.class.getDeclaredField("expiresAt");
+        expField.setAccessible(true);
+        expField.set(expEntity, Instant.now().minus(1, ChronoUnit.MINUTES));
+        storedFileRepository.saveAndFlush(expEntity);
+
+        int purged = fileStoreService.purgeExpiredFiles();
+        assertThat(purged).isEqualTo(1);
+        assertThat(Files.exists(expDiskPath)).isFalse();
+        assertThat(storedFileRepository.findById(expFileId)).isEmpty();
+        mockMvc.perform(get("/api/v1/share/" + expShareId))
+                .andExpect(status().isNotFound());
     }
 }

@@ -6,10 +6,12 @@ import com.bonteay.dto.ShareDtos.CreateShareResponse;
 import com.bonteay.dto.ShareDtos.ShareSummaryResponse;
 import com.bonteay.entity.AuditAction;
 import com.bonteay.entity.ShareLink;
+import com.bonteay.entity.StoredFile;
 import com.bonteay.exception.BadRequestException;
 import com.bonteay.exception.GoneException;
 import com.bonteay.exception.ResourceNotFoundException;
 import com.bonteay.repository.ShareLinkRepository;
+import com.bonteay.repository.StoredFileRepository;
 import com.bonteay.repository.VaultProfileRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -29,15 +31,18 @@ public class ShareService {
     private static final Duration MAX_TTL = Duration.ofDays(30);
 
     private final ShareLinkRepository shareLinkRepository;
+    private final StoredFileRepository storedFileRepository;
     private final VaultProfileRepository profileRepository;
     private final AuditService auditService;
     private final CryptoPayloadValidator validator;
 
     public ShareService(ShareLinkRepository shareLinkRepository,
+                        StoredFileRepository storedFileRepository,
                         VaultProfileRepository profileRepository,
                         AuditService auditService,
                         CryptoPayloadValidator validator) {
         this.shareLinkRepository = shareLinkRepository;
+        this.storedFileRepository = storedFileRepository;
         this.profileRepository = profileRepository;
         this.auditService = auditService;
         this.validator = validator;
@@ -60,12 +65,30 @@ public class ShareService {
         validator.requireValidCiphertext(req.encryptedData(), "encryptedData");
         validator.requireValidIv(req.iv(), "iv");
 
+        String linkedFileId = null;
+        Instant effectiveExpiresAt = req.expiresAt();
+        if (req.storedFileId() != null && !req.storedFileId().isBlank()) {
+            validator.requireValidUuid(req.storedFileId(), "storedFileId");
+            String safeFileId = req.storedFileId().trim();
+            StoredFile storedFile = storedFileRepository.findByIdAndOidcSub(safeFileId, oidcSub)
+                    .orElseThrow(() -> new ResourceNotFoundException("Linked stored file not found"));
+            if (!storedFile.getExpiresAt().isAfter(now)) {
+                throw new GoneException("Linked stored file has expired");
+            }
+            // Security: a file-linked share can never outlive the stored file's 7-day retention
+            if (effectiveExpiresAt.isAfter(storedFile.getExpiresAt())) {
+                effectiveExpiresAt = storedFile.getExpiresAt();
+            }
+            linkedFileId = storedFile.getId();
+        }
+
         ShareLink share = shareLinkRepository.save(new ShareLink(
                 oidcSub,
                 req.encryptedData().trim(),
                 req.iv().trim(),
-                req.expiresAt(),
-                req.maxViews()
+                effectiveExpiresAt,
+                req.maxViews(),
+                linkedFileId
         ));
 
         auditService.record(oidcSub, AuditAction.CREATE_SHARE, httpRequest);
@@ -77,7 +100,7 @@ public class ShareService {
         return shareLinkRepository.findByOidcSubAndExpiresAtAfterOrderByCreatedAtDesc(oidcSub, Instant.now())
                 .stream()
                 .map(s -> new ShareSummaryResponse(
-                        s.getId(), s.getExpiresAt(), s.getMaxViews(), s.getViewCount(), s.getCreatedAt()))
+                        s.getId(), s.getExpiresAt(), s.getMaxViews(), s.getViewCount(), s.getStoredFileId(), s.getCreatedAt()))
                 .toList();
     }
 
@@ -114,6 +137,15 @@ public class ShareService {
 
         ShareLink share = shareLinkRepository.findById(safeId)
                 .orElseThrow(() -> new GoneException("Share link is no longer available"));
+
+        // Defense-in-depth: never serve a share whose linked stored file was deleted or expired
+        if (share.getStoredFileId() != null) {
+            StoredFile linked = storedFileRepository.findById(share.getStoredFileId()).orElse(null);
+            if (linked == null || !linked.getExpiresAt().isAfter(now)) {
+                shareLinkRepository.delete(share);
+                throw new GoneException("The linked file has been deleted or expired");
+            }
+        }
 
         auditService.record(share.getOidcSub(), AuditAction.CONSUME_SHARE, httpRequest);
 

@@ -53,6 +53,14 @@ bonteay:
     internal-token: ${SCANNER_INTERNAL_TOKEN:}
     timeout-seconds: ${SCANNER_TIMEOUT_SECONDS:15}
     max-file-bytes: ${SCANNER_MAX_FILE_BYTES:26214400}
+  file-store:
+    root-dir: ${FILE_STORE_DIR:./data/file-store}
+    retention-days: ${FILE_STORE_RETENTION_DAYS:7}
+    max-file-bytes: ${FILE_STORE_MAX_FILE_BYTES:26214400}
+    max-user-bytes: ${FILE_STORE_MAX_USER_BYTES:209715200}
+    block-malicious: ${FILE_STORE_BLOCK_MALICIOUS:true}
+    encryption-key: ${FILE_STORE_ENCRYPTION_KEY:}
+    key-file: ${FILE_STORE_KEY_FILE:./data/.filestore.key}
 
 logging:
   level:

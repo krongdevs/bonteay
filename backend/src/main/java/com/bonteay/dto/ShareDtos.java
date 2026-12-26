@@ -29,7 +29,10 @@ public final class ShareDtos {
 
             @Min(value = 1, message = "maxViews must be at least 1")
             @Max(value = 100, message = "maxViews cannot exceed 100")
-            int maxViews
+            int maxViews,
+
+            @Size(max = 36, message = "storedFileId length is invalid")
+            String storedFileId
     ) {
     }
 
@@ -46,6 +49,7 @@ public final class ShareDtos {
             Instant expiresAt,
             int maxViews,
             int viewCount,
+            String storedFileId,
             Instant createdAt
     ) {
     }

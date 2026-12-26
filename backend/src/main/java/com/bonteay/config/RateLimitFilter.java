@@ -64,7 +64,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         );
 
         boolean isScanWrite = "POST".equalsIgnoreCase(method)
-                && path.equals("/api/v1/scanner/scan");
+                && (path.equals("/api/v1/scanner/scan") || path.equals("/api/v1/files"));
 
         String bucketPrefix;
         int limit;

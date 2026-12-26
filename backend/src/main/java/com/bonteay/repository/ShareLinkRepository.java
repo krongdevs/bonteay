@@ -33,4 +33,14 @@ public interface ShareLinkRepository extends JpaRepository<ShareLink, String> {
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM ShareLink s WHERE s.expiresAt <= :now OR s.viewCount >= s.maxViews")
     int deleteExpiredOrExhausted(@Param("now") Instant now);
+
+    long countByStoredFileIdAndExpiresAtAfter(String storedFileId, Instant now);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM ShareLink s WHERE s.storedFileId = :storedFileId")
+    int deleteByStoredFileId(@Param("storedFileId") String storedFileId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM ShareLink s WHERE s.storedFileId IN :storedFileIds")
+    int deleteByStoredFileIdIn(@Param("storedFileIds") List<String> storedFileIds);
 }

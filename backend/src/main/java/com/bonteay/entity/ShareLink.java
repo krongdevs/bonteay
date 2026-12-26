@@ -35,6 +35,9 @@ public class ShareLink {
     @Column(name = "view_count", nullable = false)
     private int viewCount = 0;
 
+    @Column(name = "stored_file_id", length = 36)
+    private String storedFileId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -42,6 +45,17 @@ public class ShareLink {
     }
 
     public ShareLink(String oidcSub, String encryptedData, String iv, Instant expiresAt, int maxViews) {
+        this(oidcSub, encryptedData, iv, expiresAt, maxViews, null);
+    }
+
+    public ShareLink(
+            String oidcSub,
+            String encryptedData,
+            String iv,
+            Instant expiresAt,
+            int maxViews,
+            String storedFileId
+    ) {
         this.id = UUID.randomUUID().toString();
         this.oidcSub = oidcSub;
         this.encryptedData = encryptedData;
@@ -49,6 +63,7 @@ public class ShareLink {
         this.expiresAt = expiresAt;
         this.maxViews = maxViews;
         this.viewCount = 0;
+        this.storedFileId = storedFileId;
     }
 
     @PrePersist
@@ -85,6 +100,10 @@ public class ShareLink {
 
     public int getViewCount() {
         return viewCount;
+    }
+
+    public String getStoredFileId() {
+        return storedFileId;
     }
 
     public Instant getCreatedAt() {
