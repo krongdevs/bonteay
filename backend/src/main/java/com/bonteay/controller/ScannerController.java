@@ -3,6 +3,7 @@ package com.bonteay.controller;
 import com.bonteay.dto.ScannerDtos.ScanReportDto;
 import com.bonteay.dto.ScannerDtos.ScannerStatusDto;
 import com.bonteay.entity.AuditAction;
+import com.bonteay.repository.VaultProfileRepository;
 import com.bonteay.service.AuditService;
 import com.bonteay.service.ScannerService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,10 +23,16 @@ public class ScannerController {
 
     private final ScannerService scannerService;
     private final AuditService auditService;
+    private final VaultProfileRepository profileRepository;
 
-    public ScannerController(ScannerService scannerService, AuditService auditService) {
+    public ScannerController(
+            ScannerService scannerService,
+            AuditService auditService,
+            VaultProfileRepository profileRepository
+    ) {
         this.scannerService = scannerService;
         this.auditService = auditService;
+        this.profileRepository = profileRepository;
     }
 
     @GetMapping("/status")
@@ -40,8 +47,11 @@ public class ScannerController {
             HttpServletRequest httpRequest
     ) {
         ScanReportDto report = scannerService.scanFile(file);
-        // Record metadata-only audit event (never store file bytes or untrusted filenames)
-        auditService.record(jwt.getSubject(), AuditAction.SCAN_FILE, httpRequest);
+        // Record metadata-only audit event when vault profile exists (audit_logs.oidc_sub FK -> vault_profiles)
+        String sub = jwt.getSubject();
+        if (profileRepository.existsById(sub)) {
+            auditService.record(sub, AuditAction.SCAN_FILE, httpRequest);
+        }
         return report;
     }
 }
