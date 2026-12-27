@@ -22,7 +22,7 @@ spec:
       terminationGracePeriodSeconds: 30
       # Required if ghcr.io/krongdevs/bonteay is a private GHCR package
       imagePullSecrets:
-        - name: ghcr-secret
+        - name: ghcr-pull-secret
       containers:
         - name: bonteay
           image: ghcr.io/krongdevs/bonteay:latest

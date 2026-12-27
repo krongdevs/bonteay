@@ -13,7 +13,7 @@ Update your domain and AngkorGate OIDC issuer in:
 ```bash
 kubectl create namespace bonteay --dry-run=client -o yaml | kubectl apply -f -
 
-kubectl -n bonteay create secret docker-registry ghcr-secret \
+kubectl -n bonteay create secret docker-registry ghcr-pull-secret \
   --docker-server=ghcr.io \
   --docker-username="<GITHUB_USER>" \
   --docker-password="<GITHUB_PAT_READ_PACKAGES>"
