@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: bonteay
+  namespace: bonteay
+  labels:
+    app.kubernetes.io/name: bonteay
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: bonteay
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
