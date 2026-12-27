@@ -1,0 +1,89 @@
+worker_processes auto;
+pid /run/nginx.pid;
+error_log /dev/stderr warn;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    server_tokens off;
+
+    access_log /dev/stdout;
+    sendfile on;
+    tcp_nopush on;
+    keepalive_timeout 65;
+
+    # Match Bonteay 25 MB File Store & Malware Scanner upload cap (+ multipart overhead)
+    client_max_body_size 26m;
+
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        '' close;
+    }
+
+    upstream bonteay_backend {
+        server 127.0.0.1:8081;
+        keepalive 16;
+    }
+
+    upstream bonteay_frontend {
+        server 127.0.0.1:3000;
+        keepalive 16;
+    }
+
+    server {
+        listen __PORT__;
+        listen [::]:__PORT__;
+        server_name _;
+
+        # Global security headers (OIDC_ORIGIN injected safely at container boot)
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'__CSP_OIDC__; frame-ancestors 'none'; base-uri 'self'; form-action 'self'__CSP_OIDC__; object-src 'none'" always;
+
+        # Runtime frontend configuration (never cached)
+        location = /runtime-config.js {
+            alias /run/bonteay/runtime-config.js;
+            default_type application/javascript;
+            add_header Cache-Control "no-store, max-age=0" always;
+            add_header X-Content-Type-Options "nosniff" always;
+        }
+
+        # Spring Boot API & health endpoints (Python scanner :8082 stays strictly loopback-only)
+        location /api/ {
+            proxy_pass http://bonteay_backend;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header Connection "";
+            proxy_read_timeout 60s;
+            proxy_send_timeout 60s;
+        }
+
+        location = /actuator/health {
+            proxy_pass http://bonteay_backend;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+        }
+
+        # Next.js Standalone Frontend
+        location / {
+            proxy_pass http://bonteay_frontend;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+        }
+    }
+}

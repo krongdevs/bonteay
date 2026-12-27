@@ -1,0 +1,38 @@
+# Example single-container deployment for Bonteay (ghcr.io/krongdevs/bonteay)
+# Copy to docker-compose.yml and customize environment variables.
+
+services:
+  bonteay:
+    image: ghcr.io/krongdevs/bonteay:latest
+    container_name: bonteay
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    # Quick local/VPS mode (SQLite inside /data):
+    command: ["start-dev"]
+    # Production PostgreSQL mode (uncomment command + DB vars below):
+    # command: ["start"]
+    environment:
+      PORT: "8080"
+      # Runtime OIDC SSO configuration (no image rebuild required)
+      OIDC_ISSUER_URI: "https://auth.example.com/oidc"
+      OIDC_CLIENT_ID: "bonteay-web"
+      # OIDC_REDIRECT_URI: "https://vault.example.com/callback"
+      # OIDC_POST_LOGOUT_REDIRECT_URI: "https://vault.example.com"
+      # APP_URL: "https://vault.example.com"
+      # CORS_ALLOWED_ORIGINS: "https://vault.example.com"
+
+      # Production PostgreSQL (required when command is ["start"]):
+      # DB_URL: "jdbc:postgresql://postgres:5432/bonteay"
+      # DB_USERNAME: "bonteay"
+      # DB_PASSWORD: "change-me"
+
+      # File Store retention & encryption (optional overrides)
+      FILE_STORE_RETENTION_DAYS: "7"
+      # FILE_STORE_ENCRYPTION_KEY: "<base64-32-byte-secret>"
+      # BONTEAY_SECURITY_TOTP_ENCRYPTION_KEY: "<base64-32-byte-secret>"
+    volumes:
+      - bonteay-data:/data
+
+volumes:
+  bonteay-data:
