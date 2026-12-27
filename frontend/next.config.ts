@@ -13,7 +13,7 @@ const isDev = process.env.NODE_ENV !== 'production';
 const isSameOriginBuild = process.env.NEXT_PUBLIC_API_URL === '__SAME_ORIGIN__';
 const connectSources = new Set<string>(["'self'"]);
 if (!isSameOriginBuild) {
-  const apiOrigin = extractOrigin(process.env.NEXT_PUBLIC_API_URL) ?? 'http://localhost:8081';
+  const apiOrigin = extractOrigin(process.env.NEXT_PUBLIC_API_URL) ?? 'http://localhost:9002';
   connectSources.add(apiOrigin);
 }
 const oidcOrigin = extractOrigin(process.env.NEXT_PUBLIC_OIDC_AUTHORITY);

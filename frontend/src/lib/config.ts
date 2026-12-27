@@ -43,7 +43,7 @@ export const APP_CONFIG = {
     if (rt.apiBaseUrl !== undefined) {
       return normalizeBaseUrl(rt.apiBaseUrl, '');
     }
-    return normalizeBaseUrl(process.env.NEXT_PUBLIC_API_URL, 'http://localhost:8081');
+    return normalizeBaseUrl(process.env.NEXT_PUBLIC_API_URL, 'http://localhost:9002');
   },
   get appOrigin(): string {
     const rt = getRuntime();
@@ -93,5 +93,5 @@ export function isOidcConfigured(): boolean {
 export function getShareOrigin(): string {
   if (APP_CONFIG.appOrigin) return APP_CONFIG.appOrigin;
   if (typeof window !== 'undefined') return window.location.origin;
-  return 'http://localhost:3000';
+  return 'http://localhost:9001';
 }
