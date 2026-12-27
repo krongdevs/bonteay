@@ -13,7 +13,7 @@ import java.util.List;
 @Configuration
 public class CorsConfig {
 
-    @Value("${bonteay.cors.allowed-origins:http://localhost:3000}")
+    @Value("${bonteay.cors.allowed-origins:http://localhost:9001}")
     private String allowedOriginsRaw;
 
     @Bean

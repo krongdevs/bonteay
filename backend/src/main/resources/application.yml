@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8081}
+  port: ${SERVER_PORT:9002}
   forward-headers-strategy: framework
   error:
     include-stacktrace: never
@@ -54,7 +54,7 @@ management:
 
 bonteay:
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:9001}
   security:
     dev-auth:
       enabled: false
