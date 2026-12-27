@@ -289,6 +289,7 @@ pipeline {
                       --network "$CI_NET" \
                       -e OIDC_ISSUER_URI="https://auth.example.com/oidc" \
                       -e OIDC_CLIENT_ID="bonteay-web" \
+                      -e DEV_AUTH_ENABLED="true" \
                       "$CI_IMAGE_SMOKE" \
                       start-dev
 

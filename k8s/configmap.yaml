@@ -16,6 +16,8 @@ data:
   OIDC_REDIRECT_URI: "https://bonteay.krongdevs.org/callback"
   OIDC_POST_LOGOUT_REDIRECT_URI: "https://bonteay.krongdevs.org"
   OIDC_SCOPE: "openid profile email"
+  # Disable local dev token endpoint (/api/v1/dev/token) in production
+  DEV_AUTH_ENABLED: "false"
   AUTO_LOCK_MINUTES: "15"
   # File Store (7-day auto-delete + cascading One-Time Share destruction)
   FILE_STORE_RETENTION_DAYS: "7"

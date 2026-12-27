@@ -7,16 +7,13 @@ import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/components/layout/ThemeProvider';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input, Label } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 
 export default function LandingPage() {
   const router = useRouter();
-  const { session, ready, devStatus, oidcAvailable, signInWithAngkorGate, signInDev } = useAuth();
+  const { session, ready, oidcAvailable, signInWithAngkorGate } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
-  const [devEmail, setDevEmail] = React.useState('piko@bonteay.local');
-  const [devAdmin, setDevAdmin] = React.useState(true);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -33,20 +30,6 @@ export default function LandingPage() {
       await signInWithAngkorGate();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to start AngkorGate SSO sign-in.');
-      setLoading(false);
-    }
-  };
-
-  const handleDevLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      const roles = devAdmin ? ['USER', 'ADMIN'] : ['USER'];
-      await signInDev(devEmail, roles);
-      router.push('/unlock');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Dev sign-in failed.');
       setLoading(false);
     }
   };
@@ -136,46 +119,6 @@ export default function LandingPage() {
                     Configure <code>NEXT_PUBLIC_OIDC_AUTHORITY</code> in{' '}
                     <code>.env.local</code> to enable live AngkorGate PKCE login.
                   </p>
-                )}
-
-                {devStatus?.devAuthEnabled && (
-                  <>
-                    <div className="relative py-1">
-                      <div className="absolute inset-0 flex items-center">
-                        <span className="w-full border-t border-border" />
-                      </div>
-                      <div className="relative flex justify-center text-xs uppercase">
-                        <span className="bg-card px-2 text-muted-foreground">
-                          Local Dev Mode (SQLite)
-                        </span>
-                      </div>
-                    </div>
-
-                    <form onSubmit={handleDevLogin} className="space-y-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="dev-email">Developer Email</Label>
-                        <Input
-                          id="dev-email"
-                          type="email"
-                          value={devEmail}
-                          onChange={(e) => setDevEmail(e.target.value)}
-                          required
-                        />
-                      </div>
-                      <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                        <input
-                          type="checkbox"
-                          checked={devAdmin}
-                          onChange={(e) => setDevAdmin(e.target.checked)}
-                          className="h-3.5 w-3.5 accent-primary"
-                        />
-                        <span>Include ADMIN role (enables admin audit log view)</span>
-                      </label>
-                      <Button variant="secondary" type="submit" className="w-full" disabled={loading}>
-                        Continue in Dev Mode
-                      </Button>
-                    </form>
-                  </>
                 )}
 
                 {error && (

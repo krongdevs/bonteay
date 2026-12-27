@@ -29,7 +29,14 @@ if [ "$MODE" = "start" ]; then
   : "${OIDC_ISSUER_URI:?OIDC_ISSUER_URI is required in production 'start' mode}"
 else
   SPRING_PROFILES_ACTIVE="${SPRING_PROFILES_ACTIVE:-dev}"
-  DEV_AUTH_ENABLED="${DEV_AUTH_ENABLED:-true}"
+  # Security: disable local dev token minting whenever real OIDC is configured (unless explicitly overridden)
+  if [ -z "${DEV_AUTH_ENABLED+x}" ]; then
+    if [ -n "${OIDC_ISSUER_URI:-}${OIDC_AUTHORITY:-}" ]; then
+      DEV_AUTH_ENABLED="false"
+    else
+      DEV_AUTH_ENABLED="true"
+    fi
+  fi
 fi
 
 # --- Generate runtime-config.js safely via JSON serialization (zero shell injection) ---
