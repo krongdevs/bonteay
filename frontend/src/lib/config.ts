@@ -24,10 +24,17 @@ function getRuntime(): RuntimeBonteayConfig {
   return {};
 }
 
+function sanitizeUrl(raw: string | undefined): string {
+  let val = (raw ?? '').trim();
+  // Guard against accidental duplicate schemes like "https://https//host" or "https://https://host"
+  val = val.replace(/^(https?):\/\/\1:?\/\//i, '$1://');
+  return val.replace(/\/+$/, '');
+}
+
 function normalizeBaseUrl(raw: string | undefined, fallback: string): string {
   const val = (raw ?? fallback).trim();
   if (val === '__SAME_ORIGIN__') return '';
-  return val.replace(/\/+$/, '');
+  return sanitizeUrl(val);
 }
 
 export const APP_CONFIG = {
@@ -40,8 +47,7 @@ export const APP_CONFIG = {
   },
   get appOrigin(): string {
     const rt = getRuntime();
-    const raw = rt.appOrigin ?? process.env.NEXT_PUBLIC_APP_URL ?? '';
-    return raw.trim().replace(/\/+$/, '');
+    return sanitizeUrl(rt.appOrigin ?? process.env.NEXT_PUBLIC_APP_URL);
   },
   get autoLockMinutes(): number {
     const rt = getRuntime();
@@ -51,9 +57,7 @@ export const APP_CONFIG = {
   oidc: {
     get authority(): string {
       const rt = getRuntime();
-      return (rt.oidc?.authority ?? process.env.NEXT_PUBLIC_OIDC_AUTHORITY ?? '')
-        .trim()
-        .replace(/\/+$/, '');
+      return sanitizeUrl(rt.oidc?.authority ?? process.env.NEXT_PUBLIC_OIDC_AUTHORITY);
     },
     get clientId(): string {
       const rt = getRuntime();

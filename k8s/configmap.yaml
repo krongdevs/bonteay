@@ -7,14 +7,14 @@ metadata:
     app.kubernetes.io/name: bonteay
 data:
   PORT: "8080"
-  # Replace with your public Bonteay domain & AngkorGate OIDC issuer
-  APP_URL: "https://bonteay.example.com"
-  CORS_ALLOWED_ORIGINS: "https://bonteay.example.com"
-  OIDC_ISSUER_URI: "https://auth.example.com/oidc"
-  OIDC_AUTHORITY: "https://auth.example.com/oidc"
+  # Public Bonteay domain & AngkorGate OIDC issuer
+  APP_URL: "https://bonteay.krongdevs.org"
+  CORS_ALLOWED_ORIGINS: "https://bonteay.krongdevs.org"
+  OIDC_ISSUER_URI: "https://id-angkorgate.krongdevs.org/oidc"
+  OIDC_AUTHORITY: "https://id-angkorgate.krongdevs.org/oidc"
   OIDC_CLIENT_ID: "bonteay-web"
-  OIDC_REDIRECT_URI: "https://bonteay.example.com/callback"
-  OIDC_POST_LOGOUT_REDIRECT_URI: "https://bonteay.example.com"
+  OIDC_REDIRECT_URI: "https://bonteay.krongdevs.org/callback"
+  OIDC_POST_LOGOUT_REDIRECT_URI: "https://bonteay.krongdevs.org"
   OIDC_SCOPE: "openid profile email"
   AUTO_LOCK_MINUTES: "15"
   # File Store (7-day auto-delete + cascading One-Time Share destruction)

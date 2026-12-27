@@ -87,8 +87,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = React.useState<AuthSession | null>(null);
   const [ready, setReady] = React.useState(false);
   const [devStatus, setDevStatus] = React.useState<DevStatusDto | null>(null);
+  // Compute client-side after mount so SSR and initial hydration match when runtime-config.js sets window.__BONTEAY_CONFIG__
+  const [oidcAvailable, setOidcAvailable] = React.useState(false);
 
   React.useEffect(() => {
+    setOidcAvailable(isOidcConfigured());
     let active = true;
     (async () => {
       // Check if backend exposes Dev Mode SSO
@@ -217,7 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         session,
         ready,
         devStatus,
-        oidcAvailable: isOidcConfigured(),
+        oidcAvailable,
         signInWithAngkorGate,
         handleOidcCallback,
         signInDev,

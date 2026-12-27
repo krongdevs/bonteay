@@ -34,15 +34,22 @@ fi
 
 # --- Generate runtime-config.js safely via JSON serialization (zero shell injection) ---
 OIDC_ORIGIN="$(python3 - <<'PYEOF'
-import json, os
+import json, os, re, sys
 from urllib.parse import urlparse
 
-authority = (os.getenv("OIDC_AUTHORITY") or os.getenv("OIDC_ISSUER_URI") or "").strip().rstrip("/")
+def sanitize_url(raw: str) -> str:
+    val = (raw or "").strip()
+    fixed = re.sub(r"^(https?)://\1:?//", r"\1://", val, flags=re.IGNORECASE)
+    if fixed != val:
+        print(f"[bonteay] WARNING: Fixed malformed duplicate scheme in URL: '{val}' -> '{fixed}'", file=sys.stderr)
+    return fixed.rstrip("/")
+
+authority = sanitize_url(os.getenv("OIDC_AUTHORITY") or os.getenv("OIDC_ISSUER_URI") or "")
 client_id = (os.getenv("OIDC_CLIENT_ID") or "bonteay-web").strip()
-redirect_uri = (os.getenv("OIDC_REDIRECT_URI") or "").strip()
-post_logout = (os.getenv("OIDC_POST_LOGOUT_REDIRECT_URI") or "").strip()
+redirect_uri = sanitize_url(os.getenv("OIDC_REDIRECT_URI") or "")
+post_logout = sanitize_url(os.getenv("OIDC_POST_LOGOUT_REDIRECT_URI") or "")
 scope = (os.getenv("OIDC_SCOPE") or "openid profile email").strip()
-app_url = (os.getenv("APP_URL") or "").strip().rstrip("/")
+app_url = sanitize_url(os.getenv("APP_URL") or "")
 auto_lock = max(1, int(os.getenv("AUTO_LOCK_MINUTES") or "15"))
 
 cfg = {
@@ -64,7 +71,7 @@ with open("/run/bonteay/runtime-config.js", "w", encoding="utf-8") as f:
 origin = ""
 if authority:
     p = urlparse(authority)
-    if p.scheme in ("http", "https") and p.netloc:
+    if p.scheme in ("http", "https") and p.netloc and p.netloc.lower() not in ("http", "https"):
         origin = f"{p.scheme}://{p.netloc}"
 print(origin)
 PYEOF
