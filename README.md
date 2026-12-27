@@ -28,11 +28,11 @@ Or via root `npm`:
 npm run dev
 ```
 
-`start.sh` automatically resolves Java 21 & Maven (mise/Homebrew), builds the backend JAR only when missing or changed (pass `./start.sh --rebuild` to force rebuild), creates `frontend/.env.local` if absent, starts both Spring Boot (`http://localhost:8081`) and Next.js (`http://localhost:3000`), and cleanly shuts down both services on `Ctrl+C`.
+`start.sh` automatically resolves Java 21 & Maven (mise/Homebrew), builds the backend JAR only when missing or changed (pass `./start.sh --rebuild` to force rebuild), creates `frontend/.env.local` if absent, starts both Spring Boot (`http://localhost:9002`) and Next.js (`http://localhost:9001`), and cleanly shuts down both services on `Ctrl+C`.
 
 ## Manual Start (Local Dev Mode — SQLite, Offline Ready)
 
-### 1. Backend (port 8081)
+### 1. Backend (port 9002)
 
 ```bash
 cd backend
@@ -41,7 +41,7 @@ SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run
 
 > Dev mode stores encrypted ciphertext in `./data/bonteay-dev.db` (SQLite + Flyway + WAL mode) and exposes `/api/v1/dev/status` + `/api/v1/dev/token` strictly under the `dev` profile. To validate live AngkorGate RS256 JWTs in dev mode, set `OIDC_ISSUER_URI` (or `OIDC_JWKS_URI`).
 
-### 2. Frontend (port 3000)
+### 2. Frontend (port 9001)
 
 ```bash
 cd frontend
@@ -52,7 +52,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:9001`.
 
 ## Production Mode (PostgreSQL + AngkorGate OIDC)
 
