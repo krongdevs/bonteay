@@ -25,12 +25,12 @@ http {
     }
 
     upstream bonteay_backend {
-        server 127.0.0.1:8081;
+        server 127.0.0.1:9002;
         keepalive 16;
     }
 
     upstream bonteay_frontend {
-        server 127.0.0.1:3000;
+        server 127.0.0.1:9001;
         keepalive 16;
     }
 
