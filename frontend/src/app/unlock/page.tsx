@@ -48,7 +48,14 @@ export default function UnlockPage() {
     }
     if (profileState === 'unknown') {
       refreshProfile().catch((err) => {
-        setError(err instanceof Error ? err.message : 'Unable to reach vault API.');
+        const msg = err instanceof Error ? err.message : 'Unable to reach vault API.';
+        if (/401|bearer token|unauthorized/i.test(msg)) {
+          setError(
+            `${msg} Your AngkorGate session token could not be verified by Bonteay — click Sign out and sign in again.`
+          );
+        } else {
+          setError(msg);
+        }
       });
     }
   }, [ready, session, isUnlocked, profileState, refreshProfile, router]);

@@ -323,6 +323,7 @@ export interface DevStatusDto {
   devAuthEnabled: boolean;
   issuer: string;
   oidcConfigured: boolean;
+  oidcDecoderReady?: boolean;
   mode: string;
 }
 

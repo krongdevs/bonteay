@@ -79,6 +79,12 @@ public class SecurityConfig {
                         })
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
+                        .authenticationEntryPoint((req, res, authEx) -> {
+                            res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                            res.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                            objectMapper.writeValue(res.getOutputStream(),
+                                    ErrorResponse.of(401, "Unauthorized", "Invalid or expired Bearer token", req.getRequestURI()));
+                        })
                         .jwt(jwt -> jwt
                                 .decoder(jwtDecoder)
                                 .jwtAuthenticationConverter(jwtAuthenticationConverter())

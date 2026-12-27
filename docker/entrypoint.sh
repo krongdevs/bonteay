@@ -136,12 +136,15 @@ if [ "$SCANNER_ENABLED" = "true" ]; then
 fi
 
 # --- 2. Start Spring Boot Backend ---
-echo "[bonteay] Starting Spring Boot backend (profile=${SPRING_PROFILES_ACTIVE}, mode=${MODE})..."
+CLEAN_OIDC_ISSUER="$(python3 -c 'import os,re; v=(os.getenv("OIDC_ISSUER_URI") or os.getenv("OIDC_AUTHORITY") or "").strip(); print(re.sub(r"^(https?)://\1:?//", r"\1://", v, flags=re.I).rstrip("/"))')"
+echo "[bonteay] Starting Spring Boot backend (profile=${SPRING_PROFILES_ACTIVE}, mode=${MODE}, oidc=${CLEAN_OIDC_ISSUER:-none})..."
 (
   cd /app/backend
   SERVER_PORT="$BACKEND_PORT" \
   SPRING_PROFILES_ACTIVE="$SPRING_PROFILES_ACTIVE" \
   DEV_AUTH_ENABLED="$DEV_AUTH_ENABLED" \
+  OIDC_ISSUER_URI="$CLEAN_OIDC_ISSUER" \
+  OIDC_AUTHORITY="$CLEAN_OIDC_ISSUER" \
   SQLITE_DB_PATH="${SQLITE_DB_PATH:-/data/bonteay-dev.db}" \
   FILE_STORE_DIR="${FILE_STORE_DIR:-/data/file-store}" \
   FILE_STORE_KEY_FILE="${FILE_STORE_KEY_FILE:-/data/.filestore.key}" \

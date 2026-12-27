@@ -45,8 +45,8 @@ public class DevAuthController {
 
     @GetMapping("/status")
     public DevStatusResponse status() {
-        boolean oidcConfigured = !oidcIssuerUri.isEmpty() || !oidcJwksUri.isEmpty();
-        return new DevStatusResponse(true, devAuthConfig.getDevIssuer(), oidcConfigured, "dev-sqlite");
+        boolean oidcConfigured = devAuthConfig.isOidcConfigured();
+        return new DevStatusResponse(true, devAuthConfig.getDevIssuer(), oidcConfigured, devAuthConfig.isOidcDecoderReady(), "dev-sqlite");
     }
 
     @PostMapping("/token")
@@ -74,6 +74,7 @@ public class DevAuthController {
             boolean devAuthEnabled,
             String issuer,
             boolean oidcConfigured,
+            boolean oidcDecoderReady,
             String mode
     ) {
     }
