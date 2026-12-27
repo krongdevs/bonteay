@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next';
 
 function extractOrigin(url: string | undefined): string | null {
-  if (!url) return null;
+  if (!url || url.trim() === '__SAME_ORIGIN__') return null;
   try {
     return new URL(url.trim()).origin;
   } catch {
@@ -10,10 +10,13 @@ function extractOrigin(url: string | undefined): string | null {
 }
 
 const isDev = process.env.NODE_ENV !== 'production';
+const isSameOriginBuild = process.env.NEXT_PUBLIC_API_URL === '__SAME_ORIGIN__';
 const connectSources = new Set<string>(["'self'"]);
-const apiOrigin = extractOrigin(process.env.NEXT_PUBLIC_API_URL) ?? 'http://localhost:8081';
+if (!isSameOriginBuild) {
+  const apiOrigin = extractOrigin(process.env.NEXT_PUBLIC_API_URL) ?? 'http://localhost:8081';
+  connectSources.add(apiOrigin);
+}
 const oidcOrigin = extractOrigin(process.env.NEXT_PUBLIC_OIDC_AUTHORITY);
-connectSources.add(apiOrigin);
 if (oidcOrigin) connectSources.add(oidcOrigin);
 
 const scriptSrc = isDev
@@ -44,9 +47,14 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  output: 'standalone',
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
+    // In single-container Nginx mode, Nginx sets dynamic CSP with runtime OIDC_ORIGIN
+    if (isSameOriginBuild) {
+      return [];
+    }
     return [
       {
         source: '/:path*',

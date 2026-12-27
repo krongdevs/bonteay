@@ -1,15 +1,86 @@
+export interface RuntimeBonteayConfig {
+  apiBaseUrl?: string;
+  appOrigin?: string;
+  autoLockMinutes?: number;
+  oidc?: {
+    authority?: string;
+    clientId?: string;
+    redirectUri?: string;
+    postLogoutRedirectUri?: string;
+    scope?: string;
+  };
+}
+
+declare global {
+  interface Window {
+    __BONTEAY_CONFIG__?: RuntimeBonteayConfig;
+  }
+}
+
+function getRuntime(): RuntimeBonteayConfig {
+  if (typeof window !== 'undefined' && window.__BONTEAY_CONFIG__) {
+    return window.__BONTEAY_CONFIG__;
+  }
+  return {};
+}
+
+function normalizeBaseUrl(raw: string | undefined, fallback: string): string {
+  const val = (raw ?? fallback).trim();
+  if (val === '__SAME_ORIGIN__') return '';
+  return val.replace(/\/+$/, '');
+}
+
 export const APP_CONFIG = {
-  apiBaseUrl: (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8081').replace(/\/+$/, ''),
-  appOrigin: (process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/+$/, ''),
-  autoLockMinutes: Math.max(1, Number(process.env.NEXT_PUBLIC_AUTO_LOCK_MINUTES ?? '15') || 15),
-  oidc: {
-    authority: (process.env.NEXT_PUBLIC_OIDC_AUTHORITY ?? '').replace(/\/+$/, ''),
-    clientId: process.env.NEXT_PUBLIC_OIDC_CLIENT_ID ?? 'bonteay-web',
-    redirectUri: process.env.NEXT_PUBLIC_OIDC_REDIRECT_URI ?? '',
-    postLogoutRedirectUri: process.env.NEXT_PUBLIC_OIDC_POST_LOGOUT_REDIRECT_URI ?? '',
-    scope: process.env.NEXT_PUBLIC_OIDC_SCOPE ?? 'openid profile email',
+  get apiBaseUrl(): string {
+    const rt = getRuntime();
+    if (rt.apiBaseUrl !== undefined) {
+      return normalizeBaseUrl(rt.apiBaseUrl, '');
+    }
+    return normalizeBaseUrl(process.env.NEXT_PUBLIC_API_URL, 'http://localhost:8081');
   },
-} as const;
+  get appOrigin(): string {
+    const rt = getRuntime();
+    const raw = rt.appOrigin ?? process.env.NEXT_PUBLIC_APP_URL ?? '';
+    return raw.trim().replace(/\/+$/, '');
+  },
+  get autoLockMinutes(): number {
+    const rt = getRuntime();
+    const raw = rt.autoLockMinutes ?? Number(process.env.NEXT_PUBLIC_AUTO_LOCK_MINUTES ?? '15');
+    return Math.max(1, Number(raw) || 15);
+  },
+  oidc: {
+    get authority(): string {
+      const rt = getRuntime();
+      return (rt.oidc?.authority ?? process.env.NEXT_PUBLIC_OIDC_AUTHORITY ?? '')
+        .trim()
+        .replace(/\/+$/, '');
+    },
+    get clientId(): string {
+      const rt = getRuntime();
+      return (rt.oidc?.clientId ?? process.env.NEXT_PUBLIC_OIDC_CLIENT_ID ?? 'bonteay-web').trim();
+    },
+    get redirectUri(): string {
+      const rt = getRuntime();
+      return (rt.oidc?.redirectUri ?? process.env.NEXT_PUBLIC_OIDC_REDIRECT_URI ?? '').trim();
+    },
+    get postLogoutRedirectUri(): string {
+      const rt = getRuntime();
+      return (
+        rt.oidc?.postLogoutRedirectUri ??
+        process.env.NEXT_PUBLIC_OIDC_POST_LOGOUT_REDIRECT_URI ??
+        ''
+      ).trim();
+    },
+    get scope(): string {
+      const rt = getRuntime();
+      return (
+        rt.oidc?.scope ??
+        process.env.NEXT_PUBLIC_OIDC_SCOPE ??
+        'openid profile email'
+      ).trim();
+    },
+  },
+};
 
 export function isOidcConfigured(): boolean {
   return Boolean(APP_CONFIG.oidc.authority && APP_CONFIG.oidc.clientId);
