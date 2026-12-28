@@ -1,0 +1,63 @@
+{
+  "version": "1",
+  "appCode": "bonteay-web",
+  "permissions": [
+    {
+      "code": "bonteay:vault:read",
+      "appCode": "bonteay-web",
+      "resource": "vault",
+      "action": "read",
+      "description": "Catalog metadata (not yet enforced): read own encrypted vault items and folders."
+    },
+    {
+      "code": "bonteay:vault:write",
+      "appCode": "bonteay-web",
+      "resource": "vault",
+      "action": "write",
+      "description": "Catalog metadata (not yet enforced): create, update, import, and delete own vault items and folders."
+    },
+    {
+      "code": "bonteay:shares:write",
+      "appCode": "bonteay-web",
+      "resource": "shares",
+      "action": "write",
+      "description": "Catalog metadata (not yet enforced): create and revoke one-time encrypted share links."
+    },
+    {
+      "code": "bonteay:files:write",
+      "appCode": "bonteay-web",
+      "resource": "files",
+      "action": "write",
+      "description": "Catalog metadata (not yet enforced): upload, download, and delete own encrypted stored files."
+    },
+    {
+      "code": "bonteay:scanner:run",
+      "appCode": "bonteay-web",
+      "resource": "scanner",
+      "action": "run",
+      "description": "Catalog metadata (not yet enforced): scan files with the malware and spoofing scanner."
+    },
+    {
+      "code": "bonteay:security:manage",
+      "appCode": "bonteay-web",
+      "resource": "security",
+      "action": "manage",
+      "description": "Catalog metadata (not yet enforced): manage vault 2FA, item restrictions, and TOTP codes."
+    },
+    {
+      "code": "bonteay:audit:read",
+      "appCode": "bonteay-web",
+      "resource": "audit",
+      "action": "read",
+      "description": "Catalog metadata (not yet enforced): view personal audit logs."
+    },
+    {
+      "code": "bonteay:audit:admin",
+      "appCode": "bonteay-web",
+      "resource": "audit",
+      "action": "admin",
+      "description": "Catalog metadata (not yet enforced): view global metadata audit logs (currently enforced via ADMIN / SUPER_ADMIN roles)."
+    }
+  ],
+  "roles": []
+}
