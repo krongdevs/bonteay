@@ -187,6 +187,128 @@ export async function importEphemeralShareKey(fragmentKey: string): Promise<Cryp
   return subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
 }
 
+// --- Zero-Knowledge Multi-User Shared Folder Key Wrapping (RSA-OAEP-256 + AES-256-GCM) ---
+
+export interface GeneratedIdentityKeyPair {
+  publicKeySpki: string;
+  encryptedPrivateKey: string;
+  privateKeyIv: string;
+  publicKey: CryptoKey;
+  privateKey: CryptoKey;
+}
+
+export async function generateIdentityKeyPair(
+  masterKey: CryptoKey
+): Promise<GeneratedIdentityKeyPair> {
+  const subtle = getSubtle();
+  const keyPair = await subtle.generateKey(
+    {
+      name: 'RSA-OAEP',
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: 'SHA-256',
+    },
+    true,
+    ['encrypt', 'decrypt']
+  );
+
+  const spkiBuf = await subtle.exportKey('spki', keyPair.publicKey);
+  const pkcs8Buf = await subtle.exportKey('pkcs8', keyPair.privateKey);
+  const iv = generateIv();
+  const encPrivBuf = await subtle.encrypt({ name: 'AES-GCM', iv }, masterKey, pkcs8Buf);
+
+  // Re-import private key as non-extractable so raw key material cannot be exported again
+  const privateKey = await subtle.importKey(
+    'pkcs8',
+    pkcs8Buf,
+    { name: 'RSA-OAEP', hash: 'SHA-256' },
+    false,
+    ['decrypt']
+  );
+  new Uint8Array(pkcs8Buf).fill(0);
+
+  return {
+    publicKeySpki: bytesToBase64(new Uint8Array(spkiBuf)),
+    encryptedPrivateKey: bytesToBase64(new Uint8Array(encPrivBuf)),
+    privateKeyIv: bytesToBase64(iv),
+    publicKey: keyPair.publicKey,
+    privateKey,
+  };
+}
+
+export async function unlockIdentityPrivateKey(
+  masterKey: CryptoKey,
+  encryptedPrivateKeyBase64: string,
+  privateKeyIvBase64: string
+): Promise<CryptoKey> {
+  const subtle = getSubtle();
+  const iv = base64ToBytes(privateKeyIvBase64);
+  if (iv.length !== GCM_IV_LENGTH) {
+    throw new Error('Invalid private key IV length.');
+  }
+  const cipherBytes = base64ToBytes(encryptedPrivateKeyBase64);
+  const pkcs8Buf = await subtle.decrypt({ name: 'AES-GCM', iv }, masterKey, cipherBytes);
+  try {
+    return await subtle.importKey(
+      'pkcs8',
+      pkcs8Buf,
+      { name: 'RSA-OAEP', hash: 'SHA-256' },
+      false,
+      ['decrypt']
+    );
+  } finally {
+    new Uint8Array(pkcs8Buf).fill(0);
+  }
+}
+
+export async function importRecipientPublicKey(publicKeySpkiBase64: string): Promise<CryptoKey> {
+  const subtle = getSubtle();
+  const spkiBytes = base64ToBytes(publicKeySpkiBase64);
+  return subtle.importKey(
+    'spki',
+    spkiBytes,
+    { name: 'RSA-OAEP', hash: 'SHA-256' },
+    false,
+    ['encrypt']
+  );
+}
+
+export async function generateFolderKey(): Promise<CryptoKey> {
+  const subtle = getSubtle();
+  return subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+}
+
+export async function wrapFolderKey(
+  folderKey: CryptoKey,
+  recipientPublicKey: CryptoKey
+): Promise<string> {
+  const subtle = getSubtle();
+  const raw = await subtle.exportKey('raw', folderKey);
+  try {
+    const wrapped = await subtle.encrypt({ name: 'RSA-OAEP' }, recipientPublicKey, raw);
+    return bytesToBase64(new Uint8Array(wrapped));
+  } finally {
+    new Uint8Array(raw).fill(0);
+  }
+}
+
+export async function unwrapFolderKey(
+  wrappedKeyBase64: string,
+  privateKey: CryptoKey
+): Promise<CryptoKey> {
+  const subtle = getSubtle();
+  const wrappedBytes = base64ToBytes(wrappedKeyBase64);
+  const raw = await subtle.decrypt({ name: 'RSA-OAEP' }, privateKey, wrappedBytes);
+  try {
+    return await subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, true, [
+      'encrypt',
+      'decrypt',
+    ]);
+  } finally {
+    new Uint8Array(raw).fill(0);
+  }
+}
+
 // --- Enterprise Share Envelope v2 (Optional Out-of-Band Passcode + Copy-Only Policy) ---
 
 export interface SharePolicy {

@@ -41,6 +41,17 @@ export default function EditVaultItemPage() {
               </Link>
             </CardContent>
           </Card>
+        ) : item.accessRole === 'READ' ? (
+          <Card>
+            <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
+              <p className="text-sm text-muted-foreground">
+                You have read-only access to this shared folder item.
+              </p>
+              <Link href="/vault" className={buttonClasses({ variant: 'outline' })}>
+                Return to Vault
+              </Link>
+            </CardContent>
+          </Card>
         ) : requiresStepUp ? (
           <Card>
             <CardHeader>

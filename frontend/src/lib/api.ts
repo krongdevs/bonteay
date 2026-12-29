@@ -15,6 +15,7 @@ import type {
   ItemTotpVerifyDto,
   PagedAuditResponseDto,
   ProfileResponseDto,
+  RecipientKeyDto,
   ScanReportDto,
   ScannerStatusDto,
   ShareSummaryDto,
@@ -118,11 +119,28 @@ export const api = {
       kdfIterations: number;
       kdfVerifier: string;
       kdfVerifierIv: string;
+      publicKeySpki?: string;
+      encryptedPrivateKey?: string;
+      privateKeyIv?: string;
     }
   ) =>
     request<ProfileResponseDto>(
       '/api/v1/profile/init',
       { method: 'POST', body: JSON.stringify(body) },
+      token
+    ),
+
+  saveProfileKeys: (
+    token: string,
+    body: {
+      publicKeySpki: string;
+      encryptedPrivateKey: string;
+      privateKeyIv: string;
+    }
+  ) =>
+    request<ProfileResponseDto>(
+      '/api/v1/profile/keys',
+      { method: 'PUT', body: JSON.stringify(body) },
       token
     ),
 
@@ -188,9 +206,28 @@ export const api = {
   listFolders: (token: string, vault2faToken?: string | null) =>
     request<EncryptedFolderDto[]>('/api/v1/folders', {}, token, vault2faToken),
 
+  lookupRecipientKey: (token: string, email: string, vault2faToken?: string | null) =>
+    request<RecipientKeyDto>(
+      `/api/v1/folders/recipient-key?email=${encodeURIComponent(email.trim().toLowerCase())}`,
+      {},
+      token,
+      vault2faToken
+    ),
+
   createFolder: (
     token: string,
-    body: { encryptedName: string; iv: string; parentId?: string | null; isShared?: boolean },
+    body: {
+      encryptedName: string;
+      iv: string;
+      parentId?: string | null;
+      isShared?: boolean;
+      ownerWrappedKey?: string | null;
+      initialMember?: {
+        email: string;
+        permission: FolderPermission;
+        wrappedFolderKey?: string | null;
+      } | null;
+    },
     vault2faToken?: string | null
   ) =>
     request<EncryptedFolderDto>(
@@ -203,7 +240,13 @@ export const api = {
   updateFolder: (
     token: string,
     id: string,
-    body: { encryptedName: string; iv: string; parentId?: string | null; isShared?: boolean },
+    body: {
+      encryptedName: string;
+      iv: string;
+      parentId?: string | null;
+      isShared?: boolean;
+      ownerWrappedKey?: string | null;
+    },
     vault2faToken?: string | null
   ) =>
     request<EncryptedFolderDto>(
@@ -224,7 +267,7 @@ export const api = {
   addFolderMember: (
     token: string,
     folderId: string,
-    body: { email: string; permission: FolderPermission },
+    body: { email: string; permission: FolderPermission; wrappedFolderKey?: string | null },
     vault2faToken?: string | null
   ) =>
     request<EncryptedFolderDto>(

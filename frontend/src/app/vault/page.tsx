@@ -669,7 +669,7 @@ export default function VaultDashboardPage() {
               <CreateNewMenu
                 onNewRecord={() =>
                   router.push(
-                    activeFolderObj
+                    activeFolderObj && activeFolderObj.accessRole !== 'READ' && !activeFolderObj.pendingKeyDecryption
                       ? `/vault/new?folderId=${encodeURIComponent(activeFolderObj.id)}`
                       : '/vault/new'
                   )
@@ -841,58 +841,74 @@ export default function VaultDashboardPage() {
                       <Folder className="h-3.5 w-3.5 text-amber-500" />
                     )}
                     <span>{depth > 0 ? `↳ ${folder.name}` : folder.name}</span>
+                    {folder.accessRole !== 'OWNER' && (
+                      <span className="rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-300">
+                        {folder.accessRole}
+                      </span>
+                    )}
                     <span className="font-mono opacity-75">({count})</span>
                   </Button>
                   {active && (
                     <div className="flex items-center gap-0.5 border-l border-border px-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFolderDialog({
-                            mode: 'create',
-                            isShared: false,
-                            parentId: folder.id,
-                            editing: null,
-                          })
-                        }
-                        title="Add subfolder"
-                        className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      >
-                        <FolderPlus className="h-3.5 w-3.5" />
-                      </button>
+                      {folder.accessRole === 'OWNER' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFolderDialog({
+                              mode: 'create',
+                              isShared: false,
+                              parentId: folder.id,
+                              editing: null,
+                            })
+                          }
+                          title="Add subfolder"
+                          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        >
+                          <FolderPlus className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                       {folder.isShared && (
                         <button
                           type="button"
                           onClick={() => setMembersFolder(folder)}
-                          title="Manage shared folder members"
+                          title={
+                            folder.accessRole === 'OWNER' || folder.accessRole === 'MANAGE'
+                              ? 'Manage shared folder members'
+                              : 'View shared folder members'
+                          }
                           className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                         >
                           <Users className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFolderDialog({
-                            mode: 'rename',
-                            isShared: folder.isShared,
-                            parentId: folder.parentId,
-                            editing: folder,
-                          })
-                        }
-                        title="Rename or move folder"
-                        className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteFolderTarget(folder)}
-                        title="Delete folder"
-                        className="rounded p-1 text-destructive hover:bg-destructive/10"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {(folder.accessRole === 'OWNER' || folder.accessRole === 'MANAGE') &&
+                        !folder.pendingKeyDecryption && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFolderDialog({
+                                mode: 'rename',
+                                isShared: folder.isShared,
+                                parentId: folder.parentId,
+                                editing: folder,
+                              })
+                            }
+                            title="Rename or move folder"
+                            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      {folder.accessRole === 'OWNER' && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteFolderTarget(folder)}
+                          title="Delete folder"
+                          className="rounded p-1 text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -992,6 +1008,19 @@ export default function VaultDashboardPage() {
                             <span className="truncate font-medium text-foreground">
                               {item.secret.title}
                             </span>
+                            {item.accessRole !== 'OWNER' && (
+                              <Badge
+                                variant={item.accessRole === 'READ' ? 'outline' : 'success'}
+                                title={
+                                  item.ownerEmail
+                                    ? `Shared by ${item.ownerEmail}`
+                                    : 'Shared folder record'
+                                }
+                              >
+                                <Users className="h-3 w-3" />
+                                {item.accessRole}
+                              </Badge>
+                            )}
                             {item.isRestricted && (
                               <Badge variant={isLockedRestricted ? 'warning' : 'success'}>
                                 {isLockedRestricted ? (
@@ -1154,23 +1183,25 @@ export default function VaultDashboardPage() {
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => openSecurityDialog(item)}
-                            title="Restrict item & dedicated 2FA"
-                          >
-                            <Shield
-                              className={`h-4 w-4 ${
-                                item.itemTotpEnabled
-                                  ? 'text-emerald-500'
-                                  : item.isRestricted
-                                  ? 'text-amber-500'
-                                  : ''
-                              }`}
-                            />
-                          </Button>
+                          {item.accessRole === 'OWNER' && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              onClick={() => openSecurityDialog(item)}
+                              title="Restrict item & dedicated 2FA"
+                            >
+                              <Shield
+                                className={`h-4 w-4 ${
+                                  item.itemTotpEnabled
+                                    ? 'text-emerald-500'
+                                    : item.isRestricted
+                                    ? 'text-amber-500'
+                                    : ''
+                                }`}
+                              />
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"
@@ -1181,7 +1212,17 @@ export default function VaultDashboardPage() {
                           >
                             <Share2 className="h-4 w-4" />
                           </Button>
-                          {item.isRestricted && isLockedRestricted ? (
+                          {item.accessRole === 'READ' ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              disabled
+                              title="Read-only shared item"
+                            >
+                              <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                            </Button>
+                          ) : item.isRestricted && isLockedRestricted ? (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -1206,15 +1247,17 @@ export default function VaultDashboardPage() {
                               <Edit3 className="h-4 w-4" />
                             </Button>
                           )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => setDeleteTarget(item)}
-                            title="Delete item"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          {item.accessRole !== 'READ' && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => setDeleteTarget(item)}
+                              title="Delete item"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -1277,7 +1320,11 @@ export default function VaultDashboardPage() {
         <ImportPasswordsDialog
           open={importOpen}
           onOpenChange={setImportOpen}
-          defaultFolderId={activeFolderObj?.id ?? null}
+          defaultFolderId={
+            activeFolderObj && activeFolderObj.accessRole !== 'READ' && !activeFolderObj.pendingKeyDecryption
+              ? activeFolderObj.id
+              : null
+          }
         />
 
         {/* Quick Password Generator Dialog */}

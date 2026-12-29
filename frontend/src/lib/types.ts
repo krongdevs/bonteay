@@ -58,6 +58,8 @@ export interface EncryptedVaultItemDto {
   iv: string;
   category: VaultCategory;
   folderId: string | null;
+  accessRole?: FolderAccessRole;
+  ownerEmail?: string | null;
   isRestricted: boolean;
   itemTotpEnabled: boolean;
   itemTotpLabel: string | null;
@@ -69,6 +71,8 @@ export interface DecryptedVaultItem {
   id: string;
   category: VaultCategory;
   folderId: string | null;
+  accessRole: FolderAccessRole;
+  ownerEmail: string | null;
   secret: VaultItemSecret;
   isRestricted: boolean;
   itemTotpEnabled: boolean;
@@ -79,11 +83,19 @@ export interface DecryptedVaultItem {
 }
 
 export type FolderPermission = 'READ' | 'EDIT' | 'MANAGE';
+export type FolderAccessRole = 'OWNER' | FolderPermission;
+
+export interface RecipientKeyDto {
+  email: string;
+  hasVault: boolean;
+  publicKeySpki: string | null;
+}
 
 export interface FolderMemberDto {
   id: string;
   email: string;
   permission: FolderPermission;
+  hasKey: boolean;
   createdAt: string;
 }
 
@@ -93,6 +105,9 @@ export interface EncryptedFolderDto {
   encryptedName: string;
   iv: string;
   isShared: boolean;
+  accessRole: FolderAccessRole;
+  ownerEmail: string | null;
+  wrappedFolderKey: string | null;
   members: FolderMemberDto[];
   createdAt: string;
   updatedAt: string;
@@ -103,6 +118,10 @@ export interface DecryptedFolder {
   parentId: string | null;
   name: string;
   isShared: boolean;
+  accessRole: FolderAccessRole;
+  ownerEmail: string | null;
+  hasFolderKey: boolean;
+  pendingKeyDecryption?: boolean;
   members: FolderMemberDto[];
   createdAt: string;
   updatedAt: string;
@@ -121,6 +140,9 @@ export interface ProfileResponseDto {
   kdfIterations: number;
   kdfVerifier: string | null;
   kdfVerifierIv: string | null;
+  publicKeySpki: string | null;
+  encryptedPrivateKey: string | null;
+  privateKeyIv: string | null;
   roles: string[];
   totpEnabled: boolean;
   recoveryCodesRemaining: number;
