@@ -47,7 +47,7 @@ SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run
 cd frontend
 cp .env.example .env.local
 # Leave NEXT_PUBLIC_OIDC_AUTHORITY blank if using Local Dev Mode only, or point it to AngkorGate:
-# NEXT_PUBLIC_OIDC_AUTHORITY=https://auth.thecapy.org
+# NEXT_PUBLIC_OIDC_AUTHORITY=https://auth.thecapy.org/oidc
 npm install
 npm run dev
 ```
@@ -61,7 +61,7 @@ Set environment variables for the backend (default profile — `dev-auth` is dis
 - `DB_URL=jdbc:postgresql://localhost:5432/bonteay`
 - `DB_USERNAME=bonteay`
 - `DB_PASSWORD=<secret>`
-- `OIDC_ISSUER_URI=https://auth.thecapy.org`
+- `OIDC_ISSUER_URI=https://auth.thecapy.org/oidc`
 - `CORS_ALLOWED_ORIGINS=https://vault.example.com`
 
 Run:

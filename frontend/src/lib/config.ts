@@ -80,7 +80,7 @@ export const APP_CONFIG = {
       return (
         rt.oidc?.scope ??
         process.env.NEXT_PUBLIC_OIDC_SCOPE ??
-        'openid profile email'
+        'openid profile email roles'
       ).trim();
     },
   },

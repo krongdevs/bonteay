@@ -41,7 +41,7 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: ${OIDC_ISSUER_URI:https://auth.thecapy.org}
+          issuer-uri: ${OIDC_ISSUER_URI:https://auth.thecapy.org/oidc}
 
 management:
   endpoints:

@@ -37,7 +37,8 @@ import java.util.regex.Pattern;
 /**
  * Dev-profile JWT decoder & local token minter.
  * Allows running Bonteay completely offline with SQLite while still seamlessly validating
- * real AngkorGate OIDC RS256 tokens whenever OIDC_ISSUER_URI or OIDC_JWKS_URI is configured.
+ * real AngkorGate OIDC RS256 tokens whenever OIDC_ISSUER_URI (including the /oidc suffix,
+ * e.g. https://auth.thecapy.org/oidc or http://localhost:8080/oidc) or OIDC_JWKS_URI is configured.
  * Strictly inactive outside the `dev` Spring profile.
  */
 @Configuration

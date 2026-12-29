@@ -44,7 +44,7 @@ bonteay:
       issuer: ${DEV_JWT_ISSUER:bonteay-dev}
       token-ttl-seconds: ${DEV_JWT_TTL_SECONDS:3600}
     oidc:
-      # Set to live AngkorGate issuer (e.g. https://auth.thecapy.org or http://localhost:8080/oidc) when testing real SSO
+      # Set to live AngkorGate issuer (e.g. https://auth.thecapy.org/oidc or http://localhost:8080/oidc) when testing real SSO
       issuer-uri: ${OIDC_ISSUER_URI:}
       jwk-set-uri: ${OIDC_JWKS_URI:}
   scanner:

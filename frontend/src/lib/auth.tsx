@@ -45,19 +45,38 @@ function resolveBearerToken(user: { access_token: string; id_token?: string }): 
 }
 
 function extractRolesFromClaims(claims: Record<string, unknown>): string[] {
-  const candidates = [
+  const roleKeys = [
     claims.roles,
     claims['https://angkorgate.com/roles'],
     claims.groups,
   ];
+  const appRoleKeys = [
+    claims.app_roles,
+    claims['https://angkorgate.com/app_roles'],
+  ];
   const out = new Set<string>();
-  for (const raw of candidates) {
+  const add = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    const normalized = value.trim().toUpperCase().replace(/[-\s]+/g, '_').replace(/^ROLE_/, '');
+    if (normalized) out.add(normalized);
+  };
+  const addListOrString = (raw: unknown) => {
     if (Array.isArray(raw)) {
-      for (const item of raw) {
-        if (typeof item === 'string') out.add(item.trim().toUpperCase().replace(/^ROLE_/, ''));
-      }
+      for (const item of raw) add(item);
     } else if (typeof raw === 'string' && raw.trim()) {
-      out.add(raw.trim().toUpperCase().replace(/^ROLE_/, ''));
+      add(raw);
+    }
+  };
+  for (const raw of roleKeys) {
+    addListOrString(raw);
+  }
+  for (const raw of appRoleKeys) {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const val of Object.values(raw as Record<string, unknown>)) {
+        addListOrString(val);
+      }
+    } else {
+      addListOrString(raw);
     }
   }
   return Array.from(out);

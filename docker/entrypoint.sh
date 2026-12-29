@@ -55,7 +55,7 @@ authority = sanitize_url(os.getenv("OIDC_AUTHORITY") or os.getenv("OIDC_ISSUER_U
 client_id = (os.getenv("OIDC_CLIENT_ID") or "bonteay-web").strip()
 redirect_uri = sanitize_url(os.getenv("OIDC_REDIRECT_URI") or "")
 post_logout = sanitize_url(os.getenv("OIDC_POST_LOGOUT_REDIRECT_URI") or "")
-scope = (os.getenv("OIDC_SCOPE") or "openid profile email").strip()
+scope = (os.getenv("OIDC_SCOPE") or "openid profile email roles").strip()
 app_url = sanitize_url(os.getenv("APP_URL") or "")
 auto_lock = max(1, int(os.getenv("AUTO_LOCK_MINUTES") or "15"))
 

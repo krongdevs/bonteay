@@ -8,7 +8,7 @@
 > - Local URLs (ក្រោយប្តូរ port):
 >   - Redirect URI: `http://localhost:9001/callback`
 >   - Post-logout Redirect URI: `http://localhost:9001`
->   - Required OIDC Scope: `openid profile email` (+ `roles` បើ AngkorGate ទាមទារ scope ដើម្បី emit role claims)
+>   - Required OIDC Scope: `openid profile email roles` (AngkorGate Core `v0.10.0` sets `shouldIncludeAll = false`, so `roles` scope is required to emit role claims)
 
 ---
 
@@ -36,10 +36,9 @@ Bonteay ប្រើ **Zero-Knowledge Ownership Model** (`jwt.sub`) ជាមូ
 | `ADMIN` | Platform Global (`appCode: null`) | ចូលប្រើ Vault ផ្ទាល់ខ្លួន + `GET /api/v1/audit/admin` (Global Audit Logs) | **ទេ** (Built-in system role ក្នុង AngkorGate) |
 | `USER` *(ឬ user ធម្មតា)* | Default / Authenticated user | ចូលប្រើ Vault, Folders, Files, Shares, 2FA, Scanner, Audit ផ្ទាល់ខ្លួន (`jwt.sub`) | **ទេ** (មិនមាន backend check ទាមទារ role `USER` ក្នុង prod; ប្រើតែក្នុង `DevAuthController`) |
 
-> **⚠️ ចំណុចសំខាន់ពីកូដពិត (Backend vs Frontend Role Claim mismatch):**
-> - **Backend (`JwtRoleConverter.java`)** អាន role ពី: `roles`, `https://angkorgate.com/roles`, `groups`, `app_roles`, `https://angkorgate.com/app_roles`
-> - **Frontend (`auth.tsx`)** អាន `isAdmin` ពី: `roles`, `https://angkorgate.com/roles` **តែប៉ុណ្ណោះ** (មិនទាន់អាន `app_roles` ឬ `groups` ទេ!)
-> - ដូច្នេះសម្រាប់ Admin របស់ Bonteay **ត្រូវ assign Platform Global `ADMIN` ឬ `SUPER_ADMIN`** ដើម្បីឱ្យទាំង Backend API និង Frontend Admin Audit tab (`scope=admin`) ស្គាល់ដូចគ្នា។
+> **ℹ️ Role Claim Parity (Backend & Frontend):**
+> - **Backend (`JwtRoleConverter.java`)** និង **Frontend (`auth.tsx`)** អាន role ពី: `roles`, `https://angkorgate.com/roles`, `groups`, `app_roles`, `https://angkorgate.com/app_roles` (គាំទ្រទាំង array, string, និង map/object values សម្រាប់ `app_roles`)។
+> - ទោះយ៉ាងណា សម្រាប់ Admin របស់ Bonteay **គួរ assign Platform Global `ADMIN` ឬ `SUPER_ADMIN`** ដើម្បីឱ្យច្បាស់លាស់ និងត្រូវគ្នាទាំង Backend API និង Frontend Admin Audit tab (`scope=admin`)។
 
 ---
 

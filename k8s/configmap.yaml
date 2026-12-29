@@ -15,7 +15,7 @@ data:
   OIDC_CLIENT_ID: "bonteay-web"
   OIDC_REDIRECT_URI: "https://bonteay.krongdevs.org/callback"
   OIDC_POST_LOGOUT_REDIRECT_URI: "https://bonteay.krongdevs.org"
-  OIDC_SCOPE: "openid profile email"
+  OIDC_SCOPE: "openid profile email roles"
   # Disable local dev token endpoint (/api/v1/dev/token) in production
   DEV_AUTH_ENABLED: "false"
   AUTO_LOCK_MINUTES: "15"
