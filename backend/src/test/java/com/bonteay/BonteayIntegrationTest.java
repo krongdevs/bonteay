@@ -484,6 +484,262 @@ class BonteayIntegrationTest {
     }
 
     @Test
+    void sharedFolderE2eeKeyExchangeAtomicCreateAndRbacEnforcementWork() throws Exception {
+        String ip = "198.51.100.91";
+        String ownerEmail = "sf-owner-" + UUID.randomUUID() + "@example.com";
+        String readerEmail = "sf-reader-" + UUID.randomUUID() + "@example.com";
+        String editorEmail = "sf-editor-" + UUID.randomUUID() + "@example.com";
+        String managerEmail = "sf-manager-" + UUID.randomUUID() + "@example.com";
+        String lateEmail = "sf-late-" + UUID.randomUUID() + "@example.com";
+
+        String ownerToken = mintTestToken(ip, ownerEmail);
+        String readerToken = mintTestToken(ip, readerEmail);
+        String editorToken = mintTestToken(ip, editorEmail);
+        String managerToken = mintTestToken(ip, managerEmail);
+
+        // Owner initializes vault without keys, then provisions keys via PUT /api/v1/profile/keys
+        mockMvc.perform(post("/api/v1/profile/init").with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + ownerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kdfSalt", b64(16), "kdfIterations", 600_000,
+                                "kdfVerifier", b64(32), "kdfVerifierIv", b64(12)))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.publicKeySpki").isEmpty());
+
+        String ownerPub = b64(64);
+        mockMvc.perform(put("/api/v1/profile/keys").with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + ownerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "publicKeySpki", ownerPub,
+                                "encryptedPrivateKey", b64(96),
+                                "privateKeyIv", b64(12)))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.publicKeySpki").value(ownerPub));
+
+        // Overwriting an existing keypair must be rejected (409) to avoid orphaning wrapped folder keys
+        mockMvc.perform(put("/api/v1/profile/keys").with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + ownerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "publicKeySpki", b64(64),
+                                "encryptedPrivateKey", b64(96),
+                                "privateKeyIv", b64(12)))))
+                .andExpect(status().isConflict());
+
+        // Reader, Editor, Manager initialize vaults WITH keypairs
+        String readerPub = b64(64);
+        for (Map.Entry<String, String> entry : List.of(
+                Map.entry(readerToken, readerPub),
+                Map.entry(editorToken, b64(64)),
+                Map.entry(managerToken, b64(64)))) {
+            mockMvc.perform(post("/api/v1/profile/init").with(req -> { req.setRemoteAddr(ip); return req; })
+                            .header("Authorization", "Bearer " + entry.getKey()).contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "kdfSalt", b64(16), "kdfIterations", 600_000,
+                                    "kdfVerifier", b64(32), "kdfVerifierIv", b64(12),
+                                    "publicKeySpki", entry.getValue(),
+                                    "encryptedPrivateKey", b64(96),
+                                    "privateKeyIv", b64(12)))))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.publicKeySpki").value(entry.getValue()));
+        }
+
+        // Recipient lookup returns public key for initialized user, hasVault=false for unregistered email
+        mockMvc.perform(get("/api/v1/folders/recipient-key")
+                        .param("email", readerEmail)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasVault").value(true))
+                .andExpect(jsonPath("$.publicKeySpki").value(readerPub));
+
+        mockMvc.perform(get("/api/v1/folders/recipient-key")
+                        .param("email", lateEmail)
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasVault").value(false))
+                .andExpect(jsonPath("$.publicKeySpki").isEmpty());
+
+        // Atomic shared folder creation rejecting self-share leaves no orphan folder
+        mockMvc.perform(post("/api/v1/folders")
+                        .header("Authorization", "Bearer " + ownerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedName", b64(32), "iv", b64(12),
+                                "isShared", true,
+                                "ownerWrappedKey", b64(128),
+                                "initialMember", Map.of(
+                                        "email", ownerEmail,
+                                        "permission", "EDIT",
+                                        "wrappedFolderKey", b64(128))))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/v1/folders")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+
+        // Atomic create with Reader initial member
+        String readerWrappedKey = b64(128);
+        MvcResult createRes = mockMvc.perform(post("/api/v1/folders")
+                        .header("Authorization", "Bearer " + ownerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedName", b64(32), "iv", b64(12),
+                                "isShared", true,
+                                "ownerWrappedKey", b64(128),
+                                "initialMember", Map.of(
+                                        "email", readerEmail,
+                                        "permission", "READ",
+                                        "wrappedFolderKey", readerWrappedKey)))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.accessRole").value("OWNER"))
+                .andExpect(jsonPath("$.members[0].email").value(readerEmail))
+                .andExpect(jsonPath("$.members[0].hasKey").value(true))
+                .andReturn();
+        String folderId = objectMapper.readTree(createRes.getResponse().getContentAsString()).get("id").asText();
+
+        // Add Editor, Manager, and pending (not-yet-registered) member
+        mockMvc.perform(post("/api/v1/folders/" + folderId + "/members")
+                        .header("Authorization", "Bearer " + ownerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", editorEmail, "permission", "EDIT", "wrappedFolderKey", b64(128)))))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/folders/" + folderId + "/members")
+                        .header("Authorization", "Bearer " + ownerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", managerEmail, "permission", "MANAGE", "wrappedFolderKey", b64(128)))))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/folders/" + folderId + "/members")
+                        .header("Authorization", "Bearer " + ownerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", lateEmail, "permission", "READ"))))
+                .andExpect(status().isOk());
+
+        // Owner creates an item in the shared folder
+        MvcResult itemRes = mockMvc.perform(post("/api/v1/vault")
+                        .header("Authorization", "Bearer " + ownerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(48), "iv", b64(12),
+                                "category", "login", "folderId", folderId))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String ownerItemId = objectMapper.readTree(itemRes.getResponse().getContentAsString()).get("id").asText();
+
+        // READER sees the shared folder (with their wrapped key) & item, but CANNOT mutate anything (403)
+        mockMvc.perform(get("/api/v1/folders").header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(folderId))
+                .andExpect(jsonPath("$[0].accessRole").value("READ"))
+                .andExpect(jsonPath("$[0].ownerEmail").value(ownerEmail))
+                .andExpect(jsonPath("$[0].wrappedFolderKey").value(readerWrappedKey));
+        mockMvc.perform(get("/api/v1/vault").header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(ownerItemId))
+                .andExpect(jsonPath("$[0].accessRole").value("READ"))
+                .andExpect(jsonPath("$[0].ownerEmail").value(ownerEmail));
+        mockMvc.perform(post("/api/v1/vault")
+                        .header("Authorization", "Bearer " + readerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(48), "iv", b64(12),
+                                "category", "login", "folderId", folderId))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/v1/vault/" + ownerItemId)
+                        .header("Authorization", "Bearer " + readerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(48), "iv", b64(12),
+                                "category", "login", "folderId", folderId))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/vault/" + ownerItemId).header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/folders/" + folderId).header("Authorization", "Bearer " + readerToken))
+                .andExpect(status().isForbidden());
+
+        // EDITOR can create & update items in the shared folder, but CANNOT extract item out or manage members
+        MvcResult editorItemRes = mockMvc.perform(post("/api/v1/vault")
+                        .header("Authorization", "Bearer " + editorToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(48), "iv", b64(12),
+                                "category", "note", "folderId", folderId))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.accessRole").value("EDIT"))
+                .andReturn();
+        String editorItemId = objectMapper.readTree(editorItemRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(put("/api/v1/vault/" + ownerItemId)
+                        .header("Authorization", "Bearer " + editorToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(64), "iv", b64(12),
+                                "category", "login", "folderId", folderId))))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/vault/" + ownerItemId)
+                        .header("Authorization", "Bearer " + editorToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedData", b64(64), "iv", b64(12),
+                                "category", "login", "folderId", ""))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/folders/" + folderId + "/members")
+                        .header("Authorization", "Bearer " + editorToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "someone@example.com", "permission", "READ"))))
+                .andExpect(status().isForbidden());
+
+        // MANAGE can rename folder & remove members, but CANNOT delete folder
+        mockMvc.perform(put("/api/v1/folders/" + folderId)
+                        .header("Authorization", "Bearer " + managerToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "encryptedName", b64(36), "iv", b64(12)))))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/folders/" + folderId).header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isForbidden());
+
+        // Late user initializes vault -> pending invitation is automatically linked by sub
+        String lateToken = mintTestToken(ip, lateEmail);
+        mockMvc.perform(post("/api/v1/profile/init").with(req -> { req.setRemoteAddr(ip); return req; })
+                        .header("Authorization", "Bearer " + lateToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "kdfSalt", b64(16), "kdfIterations", 600_000,
+                                "kdfVerifier", b64(32), "kdfVerifierIv", b64(12),
+                                "publicKeySpki", b64(64),
+                                "encryptedPrivateKey", b64(96),
+                                "privateKeyIv", b64(12)))))
+                .andExpect(status().isCreated());
+        mockMvc.perform(get("/api/v1/folders").header("Authorization", "Bearer " + lateToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(folderId))
+                .andExpect(jsonPath("$[0].accessRole").value("READ"))
+                .andExpect(jsonPath("$[0].wrappedFolderKey").isEmpty());
+
+        // Removing editor revokes their access immediately — even to the item they created in the folder
+        String editorMemberId = null;
+        var membersNode = objectMapper.readTree(mockMvc.perform(get("/api/v1/folders")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .get(0).get("members");
+        for (var m : membersNode) {
+            if (editorEmail.equalsIgnoreCase(m.get("email").asText())) {
+                editorMemberId = m.get("id").asText();
+            }
+        }
+        mockMvc.perform(delete("/api/v1/folders/" + folderId + "/members/" + editorMemberId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/folders").header("Authorization", "Bearer " + editorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(get("/api/v1/vault").header("Authorization", "Bearer " + editorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(delete("/api/v1/vault/" + editorItemId).header("Authorization", "Bearer " + editorToken))
+                .andExpect(status().isNotFound());
+    }
+
+    private String mintTestToken(String ip, String email) throws Exception {
+        return objectMapper.readTree(mockMvc.perform(post("/api/v1/dev/token")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", email, "roles", List.of("USER")))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("accessToken").asText();
+    }
+
+    @Test
     void allTwentyRecordTypesAndLargeEncryptedAttachmentAreAccepted() throws Exception {
         String ip = "198.51.100.88";
         String token = objectMapper.readTree(mockMvc.perform(post("/api/v1/dev/token")

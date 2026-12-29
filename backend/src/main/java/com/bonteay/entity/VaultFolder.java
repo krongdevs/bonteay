@@ -33,6 +33,9 @@ public class VaultFolder {
     @Column(name = "is_shared", nullable = false)
     private boolean isShared = false;
 
+    @Column(name = "owner_wrapped_key", columnDefinition = "TEXT")
+    private String ownerWrappedKey;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -104,6 +107,14 @@ public class VaultFolder {
 
     public void setShared(boolean shared) {
         isShared = shared;
+    }
+
+    public String getOwnerWrappedKey() {
+        return ownerWrappedKey;
+    }
+
+    public void setOwnerWrappedKey(String ownerWrappedKey) {
+        this.ownerWrappedKey = ownerWrappedKey;
     }
 
     public Instant getCreatedAt() {

@@ -47,6 +47,15 @@ public class VaultProfile {
     @Column(name = "recovery_codes_json", columnDefinition = "TEXT")
     private String recoveryCodesJson;
 
+    @Column(name = "public_key_spki", columnDefinition = "TEXT")
+    private String publicKeySpki;
+
+    @Column(name = "encrypted_private_key", columnDefinition = "TEXT")
+    private String encryptedPrivateKey;
+
+    @Column(name = "private_key_iv", length = 64)
+    private String privateKeyIv;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -144,6 +153,30 @@ public class VaultProfile {
 
     public void setRecoveryCodesJson(String recoveryCodesJson) {
         this.recoveryCodesJson = recoveryCodesJson;
+    }
+
+    public String getPublicKeySpki() {
+        return publicKeySpki;
+    }
+
+    public void setPublicKeySpki(String publicKeySpki) {
+        this.publicKeySpki = publicKeySpki;
+    }
+
+    public String getEncryptedPrivateKey() {
+        return encryptedPrivateKey;
+    }
+
+    public void setEncryptedPrivateKey(String encryptedPrivateKey) {
+        this.encryptedPrivateKey = encryptedPrivateKey;
+    }
+
+    public String getPrivateKeyIv() {
+        return privateKeyIv;
+    }
+
+    public void setPrivateKeyIv(String privateKeyIv) {
+        this.privateKeyIv = privateKeyIv;
     }
 
     public Instant getCreatedAt() {

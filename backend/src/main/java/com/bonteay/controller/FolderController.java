@@ -2,6 +2,7 @@ package com.bonteay.controller;
 
 import com.bonteay.dto.FolderDtos.AddFolderMemberRequest;
 import com.bonteay.dto.FolderDtos.FolderResponse;
+import com.bonteay.dto.FolderDtos.RecipientKeyResponse;
 import com.bonteay.dto.FolderDtos.SaveFolderRequest;
 import com.bonteay.service.FolderService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -38,6 +40,15 @@ public class FolderController {
             @RequestHeader(value = "X-Vault-2FA-Token", required = false) String vault2faToken
     ) {
         return folderService.listFolders(jwt.getSubject(), vault2faToken);
+    }
+
+    @GetMapping("/recipient-key")
+    public RecipientKeyResponse lookupRecipientKey(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam("email") String email,
+            @RequestHeader(value = "X-Vault-2FA-Token", required = false) String vault2faToken
+    ) {
+        return folderService.lookupRecipientKey(jwt.getSubject(), email, vault2faToken);
     }
 
     @PostMapping

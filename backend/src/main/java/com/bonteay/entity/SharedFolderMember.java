@@ -26,6 +26,12 @@ public class SharedFolderMember {
     @Column(name = "permission", length = 16, nullable = false)
     private String permission = "READ";
 
+    @Column(name = "wrapped_folder_key", columnDefinition = "TEXT")
+    private String wrappedFolderKey;
+
+    @Column(name = "member_oidc_sub", length = 255)
+    private String memberOidcSub;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -65,6 +71,22 @@ public class SharedFolderMember {
 
     public void setPermission(String permission) {
         this.permission = permission;
+    }
+
+    public String getWrappedFolderKey() {
+        return wrappedFolderKey;
+    }
+
+    public void setWrappedFolderKey(String wrappedFolderKey) {
+        this.wrappedFolderKey = wrappedFolderKey;
+    }
+
+    public String getMemberOidcSub() {
+        return memberOidcSub;
+    }
+
+    public void setMemberOidcSub(String memberOidcSub) {
+        this.memberOidcSub = memberOidcSub;
     }
 
     public Instant getCreatedAt() {

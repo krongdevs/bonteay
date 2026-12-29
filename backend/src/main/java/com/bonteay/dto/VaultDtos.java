@@ -50,6 +50,8 @@ public final class VaultDtos {
             String iv,
             String category,
             String folderId,
+            String accessRole,
+            String ownerEmail,
             boolean isRestricted,
             boolean itemTotpEnabled,
             String itemTotpLabel,

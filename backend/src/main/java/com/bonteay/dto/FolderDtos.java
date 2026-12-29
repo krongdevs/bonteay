@@ -1,5 +1,6 @@
 package com.bonteay.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -11,6 +12,20 @@ import java.util.List;
 public final class FolderDtos {
 
     private FolderDtos() {
+    }
+
+    public record InitialMemberRequest(
+            @NotBlank(message = "email is required")
+            @Email(message = "email must be valid")
+            @Size(max = 320, message = "email is too long")
+            String email,
+
+            @Pattern(regexp = "^(READ|EDIT|MANAGE)$", message = "permission must be READ, EDIT, or MANAGE")
+            String permission,
+
+            @Size(max = 2048, message = "wrappedFolderKey exceeds maximum allowed size")
+            String wrappedFolderKey
+    ) {
     }
 
     public record SaveFolderRequest(
@@ -25,7 +40,13 @@ public final class FolderDtos {
             @Size(max = 36, message = "parentId length is invalid")
             String parentId,
 
-            Boolean isShared
+            Boolean isShared,
+
+            @Size(max = 2048, message = "ownerWrappedKey exceeds maximum allowed size")
+            String ownerWrappedKey,
+
+            @Valid
+            InitialMemberRequest initialMember
     ) {
     }
 
@@ -36,7 +57,17 @@ public final class FolderDtos {
             String email,
 
             @Pattern(regexp = "^(READ|EDIT|MANAGE)$", message = "permission must be READ, EDIT, or MANAGE")
-            String permission
+            String permission,
+
+            @Size(max = 2048, message = "wrappedFolderKey exceeds maximum allowed size")
+            String wrappedFolderKey
+    ) {
+    }
+
+    public record RecipientKeyResponse(
+            String email,
+            boolean hasVault,
+            String publicKeySpki
     ) {
     }
 
@@ -44,6 +75,7 @@ public final class FolderDtos {
             String id,
             String email,
             String permission,
+            boolean hasKey,
             Instant createdAt
     ) {
     }
@@ -54,6 +86,9 @@ public final class FolderDtos {
             String encryptedName,
             String iv,
             boolean isShared,
+            String accessRole,
+            String ownerEmail,
+            String wrappedFolderKey,
             List<FolderMemberResponse> members,
             Instant createdAt,
             Instant updatedAt
